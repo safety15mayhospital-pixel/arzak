@@ -1,7 +1,7 @@
 const fs = require('node:fs');
 
 const html = fs.readFileSync('index.html', 'utf8');
-const matches = [...html.matchAll(/<script\\b[^>]*>([\\s\\S]*?)<\\/script>/gi)];
+const matches = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)];
 let checked = 0;
 
 for (let i = 0; i < matches.length; i += 1) {
