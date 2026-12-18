@@ -35,6 +35,13 @@ function setActiveTenantId(storeCode) {
   }
 }
 
+const TENANT_SESSION_PREFIX = 'ARZAQ_SESSION_TOKEN_';
+
+function getTenantSessionToken(storeCode) {
+  try { return localStorage.getItem(TENANT_SESSION_PREFIX + (storeCode || getActiveTenantId())); }
+  catch (e) { return ''; }
+}
+
 function getTenantStorageKey() {
   const t = getActiveTenantId();
   return t === 'main' ? DB_KEY : `ARZAQ_STORE_${t}_V1`;
@@ -822,13 +829,48 @@ window.DB = {
     }
   },
 
+  async login(storeCode, pin) {
+    const safeCode = (storeCode || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 32);
+    if (!safeCode || !pin) throw new Error('يرجى إدخال كود المتجر ورمز المرور.');
+    const response = await fetch('/api/tenants/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      cache: 'no-store',
+      body: JSON.stringify({ storeCode: safeCode, pin: String(pin) })
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result.ok || !result.token) {
+      throw new Error(result.message || result.error || 'تعذر تسجيل الدخول.');
+    }
+    setActiveTenantId(result.storeCode);
+    try { localStorage.setItem(TENANT_SESSION_PREFIX + result.storeCode, result.token); }
+    catch (e) { throw new Error('تعذر حفظ جلسة الدخول على هذا الجهاز.'); }
+    this.syncWithServer();
+    return result;
+  },
+
+  logout(storeCode) {
+    const code = storeCode || getActiveTenantId();
+    try { localStorage.removeItem(TENANT_SESSION_PREFIX + code); } catch (e) {}
+    return true;
+  },
+
   syncWithServer() {
     if (typeof fetch !== 'function') return;
     const tenantId = getActiveTenantId();
+    const sessionToken = getTenantSessionToken(tenantId);
+    if (!sessionToken) {
+      window.dispatchEvent(new CustomEvent('arzaq-tenant-auth-required', {
+        detail: { error: 'AUTH_REQUIRED', message: 'يرجى تسجيل الدخول إلى المتجر لمزامنة البيانات.' }
+      }));
+      return;
+    }
     fetch('/api/data', {
       headers: {
-        'X-Tenant-Id': tenantId
-      }
+        'X-Tenant-Id': tenantId,
+        'Authorization': 'Bearer ' + sessionToken
+      },
+      cache: 'no-store'
     })
       .then(res => {
         if (!res.ok) {
@@ -867,13 +909,28 @@ window.DB = {
     if (this._pushTimeout) clearTimeout(this._pushTimeout);
     this._pushTimeout = setTimeout(() => {
       try {
+        const tenantId = getActiveTenantId();
+        const sessionToken = getTenantSessionToken(tenantId);
+        if (!sessionToken) {
+          window.dispatchEvent(new CustomEvent('arzaq-tenant-auth-required', {
+            detail: { error: 'AUTH_REQUIRED', message: 'لم يتم حفظ البيانات على السيرفر لعدم وجود جلسة دخول.' }
+          }));
+          return;
+        }
         fetch('/api/data', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            'X-Tenant-Id': getActiveTenantId()
+            'X-Tenant-Id': tenantId,
+            'Authorization': 'Bearer ' + sessionToken
           },
+          cache: 'no-store',
           body: JSON.stringify(this.data)
+        }).then(async response => {
+          if (response.status === 401 || response.status === 403) {
+            const errData = await response.json().catch(() => ({}));
+            window.dispatchEvent(new CustomEvent('arzaq-tenant-auth-required', { detail: errData }));
+          }
         }).catch(() => {});
       } catch (e) {}
     }, 400);
