@@ -754,91 +754,133 @@ const server = http.createServer((req, res) => {
   if (reqUrl === '/api/data') {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Tenant-Id, x-store-code');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Tenant-Id, x-store-code, If-Match');
+    res.setHeader('Access-Control-Expose-Headers', 'ETag, X-Tenant-Id');
 
     if (req.method === 'OPTIONS') {
       res.writeHead(204);
       return res.end();
     }
 
-    // 🔒 فحص الترخيص العام للسيرفر
     const lic = getLicenseStatus();
     if (!lic.isLicensed) {
-      res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       return res.end(JSON.stringify({
         ok: false,
         error: 'UNLICENSED_MACHINE',
-        message: 'نسخة غير مصرح بها! هذا البرنامج محمي ومقفل على جهاز المحل الأصلي فقط.',
-        machineId: lic.machineId,
-        storedMachineId: lic.storedMachineId
+        message: 'نسخة غير مصرح بها! يلزم تفعيل ترخيص السيرفر.'
       }));
     }
 
-    // 🏢 عزل المتجر وقاعدة البيانات (Multi-Tenant Isolation)
     const tenant = resolveTenant(req);
     if (tenant.error) {
-      res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8' });
-      return res.end(JSON.stringify({
-        ok: false,
-        error: tenant.error,
-        message: tenant.message
-      }));
+      res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      return res.end(JSON.stringify({ ok: false, error: tenant.error, message: tenant.message }));
     }
 
     const tenantDbPath = getTenantDbPath(tenant.storeCode);
+    const calculateEtag = (buffer) => crypto.createHash('sha256').update(buffer).digest('hex');
+    const sendJson = (status, payload, extraHeaders = {}) => {
+      res.writeHead(status, Object.assign({
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'X-Tenant-Id': tenant.storeCode
+      }, extraHeaders));
+      return res.end(JSON.stringify(payload));
+    };
 
     if (req.method === 'GET') {
-      if (fs.existsSync(tenantDbPath)) {
+      try {
+        if (!fs.existsSync(tenantDbPath)) {
+          const initialData = getSeedDataForTenant(tenant);
+          const initialText = JSON.stringify(initialData, null, 2);
+          const dir = path.dirname(tenantDbPath);
+          if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+          const tempPath = tenantDbPath + '.init-' + process.pid + '-' + Date.now();
+          fs.writeFileSync(tempPath, initialText, { encoding: 'utf8', flag: 'wx' });
+          try { fs.renameSync(tempPath, tenantDbPath); }
+          catch (e) {
+            try { fs.unlinkSync(tempPath); } catch (_) {}
+            if (!fs.existsSync(tenantDbPath)) throw e;
+          }
+        }
+        const raw = fs.readFileSync(tenantDbPath);
+        const etag = '"' + calculateEtag(raw) + '"';
         res.writeHead(200, {
           'Content-Type': 'application/json; charset=utf-8',
-          'X-Tenant-Id': tenant.storeCode
+          'Cache-Control': 'no-store',
+          'X-Tenant-Id': tenant.storeCode,
+          'ETag': etag
         });
-        return fs.createReadStream(tenantDbPath).pipe(res);
-      } else {
-        // إنشاء قاعدة بيانات أولية نظيفة للمتجر
-        const initialData = getSeedDataForTenant(tenant);
-        const dir = path.dirname(tenantDbPath);
-        if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-        fs.writeFileSync(tenantDbPath, JSON.stringify(initialData, null, 2), 'utf8');
-
-        res.writeHead(200, {
-          'Content-Type': 'application/json; charset=utf-8',
-          'X-Tenant-Id': tenant.storeCode
-        });
-        return res.end(JSON.stringify(initialData));
+        return res.end(raw);
+      } catch (e) {
+        return sendJson(500, { ok: false, error: 'DATABASE_READ_FAILED', message: 'تعذر قراءة قاعدة بيانات المتجر.' });
       }
     }
 
     if (req.method === 'POST') {
       let body = '';
+      let tooLarge = false;
       req.on('data', chunk => {
         body += chunk;
-        if (body.length > 25 * 1024 * 1024) req.destroy();
+        if (Buffer.byteLength(body, 'utf8') > 25 * 1024 * 1024) {
+          tooLarge = true;
+          req.destroy();
+        }
       });
       req.on('end', () => {
+        if (tooLarge) return sendJson(413, { ok: false, error: 'PAYLOAD_TOO_LARGE' });
         try {
-          const parsed = JSON.parse(body);
-          const dataDir = path.dirname(tenantDbPath);
-          if (!fs.existsSync(dataDir)) {
-            fs.mkdirSync(dataDir, { recursive: true });
+          const ifMatch = String(req.headers['if-match'] || '').trim();
+          if (!ifMatch) {
+            return sendJson(428, {
+              ok: false,
+              error: 'PRECONDITION_REQUIRED',
+              message: 'يلزم قراءة أحدث نسخة قبل الحفظ لتجنب الكتابة فوق تغييرات جهاز آخر.'
+            });
           }
-          fs.writeFileSync(tenantDbPath, JSON.stringify(parsed, null, 2), 'utf8');
-          res.writeHead(200, {
-            'Content-Type': 'application/json; charset=utf-8',
-            'X-Tenant-Id': tenant.storeCode
-          });
-          return res.end(JSON.stringify({
+          if (!fs.existsSync(tenantDbPath)) {
+            return sendJson(409, {
+              ok: false,
+              error: 'SYNC_CONFLICT',
+              message: 'قاعدة البيانات تغيرت. اسحب أحدث نسخة ثم أعد المحاولة.'
+            });
+          }
+          const currentRaw = fs.readFileSync(tenantDbPath);
+          const currentEtag = '"' + calculateEtag(currentRaw) + '"';
+          if (ifMatch !== currentEtag) {
+            return sendJson(409, {
+              ok: false,
+              error: 'SYNC_CONFLICT',
+              message: 'تم تعديل بيانات المتجر من جهاز آخر. لم يتم حفظ نسختك حتى لا تضيع التغييرات.',
+              currentEtag
+            }, { 'ETag': currentEtag });
+          }
+
+          const parsed = JSON.parse(body);
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || !Array.isArray(parsed.inventory)) {
+            return sendJson(400, { ok: false, error: 'INVALID_DATABASE_PAYLOAD' });
+          }
+          const dataDir = path.dirname(tenantDbPath);
+          if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
+          const output = JSON.stringify(parsed, null, 2);
+          const tempPath = tenantDbPath + '.tmp-' + process.pid + '-' + Date.now();
+          fs.writeFileSync(tempPath, output, { encoding: 'utf8', flag: 'wx' });
+          fs.renameSync(tempPath, tenantDbPath);
+          const newEtag = '"' + calculateEtag(Buffer.from(output, 'utf8')) + '"';
+          return sendJson(200, {
             ok: true,
             storeCode: tenant.storeCode,
             savedAt: new Date().toISOString()
-          }));
+          }, { 'ETag': newEtag });
         } catch (e) {
-          res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
-          return res.end(JSON.stringify({ ok: false, error: e.message }));
+          return sendJson(400, { ok: false, error: 'INVALID_DATABASE_PAYLOAD', message: e.message });
         }
       });
       return;
     }
+
+    return sendJson(405, { ok: false, error: 'METHOD_NOT_ALLOWED' }, { 'Allow': 'GET, POST, OPTIONS' });
   }
 
   if (reqUrl === '/' || reqUrl === '') {
