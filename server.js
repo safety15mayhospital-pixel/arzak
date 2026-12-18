@@ -252,6 +252,27 @@ function getSeedDataForTenant(tenant) {
   };
 }
 
+const TENANT_LOGIN_LIMIT = 12;
+const TENANT_LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const tenantLoginAttempts = new Map();
+
+function isTenantLoginRateLimited(req) {
+  const ip = String(req.socket.remoteAddress || 'unknown');
+  const now = Date.now();
+  let entry = tenantLoginAttempts.get(ip);
+  if (!entry || now - entry.windowStartedAt >= TENANT_LOGIN_WINDOW_MS) {
+    entry = { count: 0, windowStartedAt: now };
+  }
+  entry.count += 1;
+  tenantLoginAttempts.set(ip, entry);
+  if (tenantLoginAttempts.size > 5000) {
+    for (const [key, value] of tenantLoginAttempts) {
+      if (now - value.windowStartedAt >= TENANT_LOGIN_WINDOW_MS) tenantLoginAttempts.delete(key);
+    }
+  }
+  return entry.count > TENANT_LOGIN_LIMIT;
+}
+
 const TENANT_SESSION_TTL_SECONDS = 12 * 60 * 60;
 
 function getTenantSessionSecret() {
@@ -509,8 +530,24 @@ const server = http.createServer((req, res) => {
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
     if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
 
+    if (isTenantLoginRateLimited(req)) {
+      res.writeHead(429, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'Retry-After': String(Math.ceil(TENANT_LOGIN_WINDOW_MS / 1000))
+      });
+      return res.end(JSON.stringify({
+        ok: false,
+        error: 'LOGIN_RATE_LIMITED',
+        message: 'محاولات تسجيل الدخول كثيرة. انتظر قليلاً ثم حاول مرة أخرى.'
+      }));
+    }
+
     let body = '';
-    req.on('data', chunk => { body += chunk; });
+    req.on('data', chunk => {
+      body += chunk;
+      if (body.length > 16 * 1024) req.destroy();
+    });
     req.on('end', () => {
       try {
         const { storeCode, pin } = JSON.parse(body || '{}');
