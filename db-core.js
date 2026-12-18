@@ -881,10 +881,23 @@ window.DB = {
           }
           return null;
         }
+        const etag = res.headers.get('ETag');
+        if (etag) {
+          try { localStorage.setItem('ARZAQ_SERVER_ETAG_' + tenantId, etag); } catch (e) {}
+        }
         return res.json();
       })
       .then(serverData => {
         if (serverData && serverData.settings && serverData.exists !== false) {
+          // Preserve the current local snapshot before replacing it with the server copy.
+          try {
+            const localRaw = localStorage.getItem(getTenantStorageKey());
+            if (localRaw && localRaw !== JSON.stringify(serverData)) {
+              const backupKey = 'ARZAQ_PRE_SYNC_BACKUP_' + tenantId + '_' + Date.now();
+              localStorage.setItem(backupKey, localRaw);
+              window.dispatchEvent(new CustomEvent('arzaq-local-backup-created', { detail: { tenantId, backupKey } }));
+            }
+          } catch (e) {}
           this.data = serverData;
           this.recalculateAllAccounting();
           try {
@@ -922,7 +935,8 @@ window.DB = {
           headers: {
             'Content-Type': 'application/json',
             'X-Tenant-Id': tenantId,
-            'Authorization': 'Bearer ' + sessionToken
+            'Authorization': 'Bearer ' + sessionToken,
+            'If-Match': localStorage.getItem('ARZAQ_SERVER_ETAG_' + tenantId) || ''
           },
           cache: 'no-store',
           body: JSON.stringify(this.data)
@@ -930,6 +944,20 @@ window.DB = {
           if (response.status === 401 || response.status === 403) {
             const errData = await response.json().catch(() => ({}));
             window.dispatchEvent(new CustomEvent('arzaq-tenant-auth-required', { detail: errData }));
+            return;
+          }
+          if (response.status === 409 || response.status === 428) {
+            const errData = await response.json().catch(() => ({}));
+            window.dispatchEvent(new CustomEvent('arzaq-sync-conflict', {
+              detail: Object.assign({ status: response.status }, errData)
+            }));
+            return;
+          }
+          if (response.ok) {
+            const etag = response.headers.get('ETag');
+            if (etag) {
+              try { localStorage.setItem('ARZAQ_SERVER_ETAG_' + tenantId, etag); } catch (e) {}
+            }
           }
         }).catch(() => {});
       } catch (e) {}
