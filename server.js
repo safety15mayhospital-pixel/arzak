@@ -252,51 +252,66 @@ function getSeedDataForTenant(tenant) {
   };
 }
 
-function resolveTenant(req) {
-  let code = req.headers['x-tenant-id'] || req.headers['x-store-code'];
+const TENANT_SESSION_TTL_SECONDS = 12 * 60 * 60;
 
-  if (!code) {
-    try {
-      const parsedUrl = new URL(req.url, 'http://localhost');
-      code = parsedUrl.searchParams.get('store') || parsedUrl.searchParams.get('tenant');
-    } catch(e) {}
+function getTenantSessionSecret() {
+  return process.env.ARZAQ_SESSION_SECRET || '';
+}
+
+function signTenantSession(storeCode) {
+  const secret = getTenantSessionSecret();
+  if (!secret || secret.length < 32) return null;
+  const now = Math.floor(Date.now() / 1000);
+  const payload = Buffer.from(JSON.stringify({
+    sub: storeCode,
+    iat: now,
+    exp: now + TENANT_SESSION_TTL_SECONDS
+  })).toString('base64url');
+  const signature = crypto.createHmac('sha256', secret).update(payload).digest('base64url');
+  return payload + '.' + signature;
+}
+
+function verifyTenantSession(req) {
+  const header = String(req.headers.authorization || '');
+  const match = header.match(/^Bearer ([A-Za-z0-9_.-]+)$/);
+  if (!match) return null;
+  const parts = match[1].split('.');
+  if (parts.length !== 2) return null;
+  const secret = getTenantSessionSecret();
+  if (!secret || secret.length < 32) return null;
+  const expected = crypto.createHmac('sha256', secret).update(parts[0]).digest();
+  let supplied;
+  try { supplied = Buffer.from(parts[1], 'base64url'); } catch (e) { return null; }
+  if (expected.length !== supplied.length || !crypto.timingSafeEqual(expected, supplied)) return null;
+  try {
+    const payload = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8'));
+    const now = Math.floor(Date.now() / 1000);
+    if (!payload.sub || !Number.isFinite(payload.exp) || payload.exp <= now || payload.iat > now + 60) return null;
+    return { storeCode: sanitizeStoreCode(payload.sub), expiresAt: payload.exp };
+  } catch (e) {
+    return null;
+  }
+}
+
+function resolveTenant(req) {
+  const session = verifyTenantSession(req);
+  if (!session || !session.storeCode) {
+    return { error: 'AUTH_REQUIRED', message: 'انتهت جلسة الدخول أو لم يتم تسجيل الدخول. يرجى تسجيل الدخول مرة أخرى.' };
   }
 
-  const safeCode = sanitizeStoreCode(code);
-  const ip = req.socket.remoteAddress || '';
-  const isLocal = ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1' || ip === 'localhost';
+  const requestedCode = sanitizeStoreCode(req.headers['x-tenant-id'] || req.headers['x-store-code'] || session.storeCode);
+  if (!requestedCode || requestedCode !== session.storeCode) {
+    return { error: 'TENANT_SESSION_MISMATCH', message: 'جلسة الدخول لا تخص هذا المتجر.' };
+  }
 
   const reg = getTenantsRegistry();
-
-  if (!safeCode) {
-    if (isLocal) {
-      return reg.tenants.find(t => t.storeCode === 'main') || {
-        id: 'main',
-        storeCode: 'main',
-        storeName: 'محل الأرزاق بالله (المتجر الرئيسي)',
-        status: 'ACTIVE'
-      };
-    }
-    return { error: 'TENANT_REQUIRED', message: 'يرجى تسجيل الدخول إلى متجرك السحابي بكود المتجر.' };
-  }
-
-  let tenant = reg.tenants.find(t => t.storeCode === safeCode || t.id === safeCode);
+  const tenant = reg.tenants.find(t => t.storeCode === session.storeCode);
   if (!tenant) {
-    if (safeCode === 'main') {
-      return {
-        id: 'main',
-        storeCode: 'main',
-        storeName: 'محل الأرزاق بالله (المتجر الرئيسي)',
-        status: 'ACTIVE'
-      };
-    }
-    return { error: 'TENANT_NOT_FOUND', message: `كود المتجر (${safeCode}) غير مسجل في النظام!` };
+    return { error: 'TENANT_NOT_FOUND', message: 'المتجر المرتبط بجلسة الدخول غير موجود.' };
   }
-
   if (tenant.status === 'SUSPENDED') {
-    return { error: 'ACCOUNT_SUSPENDED', message: 'هذا المتجر موقوف مؤقتاً. يرجى التواصل مع إدارة النظام للتجديد.' };
+    return { error: 'ACCOUNT_SUSPENDED', message: 'هذا المتجر موقوف مؤقتاً. يرجى التواصل مع إدارة النظام.' };
   }
-
   return tenant;
 }
 
@@ -470,7 +485,7 @@ const server = http.createServer((req, res) => {
   if (reqUrl === '/api/tenants/info') {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Tenant-Id, x-store-code');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Tenant-Id, x-store-code');
     if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
 
     const tenant = resolveTenant(req);
@@ -514,13 +529,26 @@ const server = http.createServer((req, res) => {
         }
 
         if (tenant.pin && tenant.pin !== String(pin).trim()) {
-          res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
           return res.end(JSON.stringify({ ok: false, error: 'رمز المرور PIN غير صحيح لهذا المتجر!' }));
         }
 
-        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        const sessionToken = signTenantSession(tenant.storeCode);
+        if (!sessionToken) {
+          res.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+          return res.end(JSON.stringify({
+            ok: false,
+            error: 'SESSION_SECRET_NOT_CONFIGURED',
+            message: 'يجب ضبط ARZAQ_SESSION_SECRET بطول 32 حرفاً على الأقل في إعدادات السيرفر.'
+          }));
+        }
+
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
         return res.end(JSON.stringify({
           ok: true,
+          token: sessionToken,
+          tokenType: 'Bearer',
+          expiresIn: TENANT_SESSION_TTL_SECONDS,
           storeCode: tenant.storeCode,
           storeName: tenant.storeName,
           ownerName: tenant.ownerName,
