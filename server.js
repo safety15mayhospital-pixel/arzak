@@ -343,36 +343,18 @@ const server = http.createServer((req, res) => {
 
   // Health check endpoint for Cloud / Railway / Docker
 
-  // Fast external JSON file storage endpoint (data/arzaq-db.json)
+  // Legacy global storage endpoint is intentionally disabled.
+  // It exposed a shared JSON database without tenant authentication.
   if (reqUrl === '/api/erp-state') {
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-    if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
-    const dbFile = path.join(ROOT_DIR, 'data', 'arzaq-db.json');
-    if (req.method === 'GET') {
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      if (fs.existsSync(dbFile)) return fs.createReadStream(dbFile).pipe(res);
-      return res.end(JSON.stringify({ ok: false, empty: true }));
-    }
-    if (req.method === 'POST') {
-      let body = '';
-      req.on('data', chunk => { body += chunk; if (body.length > 25 * 1024 * 1024) req.destroy(); });
-      req.on('end', () => {
-        try {
-          const parsed = JSON.parse(body);
-          const dir = path.dirname(dbFile);
-          if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-          fs.writeFileSync(dbFile, JSON.stringify(parsed, null, 2), 'utf8');
-          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-          return res.end(JSON.stringify({ ok: true, file: 'data/arzaq-db.json' }));
-        } catch (err) {
-          res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
-          return res.end(JSON.stringify({ ok: false, error: err.message }));
-        }
-      });
-      return;
-    }
+    res.writeHead(410, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store'
+    });
+    return res.end(JSON.stringify({
+      ok: false,
+      error: 'LEGACY_ENDPOINT_DISABLED',
+      message: 'تم إيقاف مسار التخزين القديم لحماية بيانات المتاجر. استخدم واجهة المزامنة المعتمدة بعد تسجيل الدخول.'
+    }));
   }
 
   if (reqUrl === '/api/health') {
@@ -446,10 +428,26 @@ const server = http.createServer((req, res) => {
     req.on('data', chunk => { body += chunk; });
     req.on('end', () => {
       try {
-        const { targetMachineId, adminPin } = JSON.parse(body || '{}');
-        if (adminPin !== '1234') {
-          res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8' });
-          return res.end(JSON.stringify({ ok: false, error: 'رمز المدير غير مصرح به لتوليد التراخيص!' }));
+        const { targetMachineId, adminSecret } = JSON.parse(body || '{}');
+        const configuredSecret = process.env.ARZAQ_LICENSE_ADMIN_SECRET || '';
+        const suppliedSecret = typeof adminSecret === 'string' ? adminSecret : '';
+        const expected = Buffer.from(configuredSecret);
+        const supplied = Buffer.from(suppliedSecret);
+        const secretIsValid = expected.length > 0 &&
+          expected.length === supplied.length &&
+          crypto.timingSafeEqual(expected, supplied);
+        if (!secretIsValid) {
+          res.writeHead(configuredSecret ? 401 : 503, {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': 'no-store'
+          });
+          return res.end(JSON.stringify({
+            ok: false,
+            error: configuredSecret ? 'UNAUTHORIZED' : 'LICENSE_ADMIN_SECRET_NOT_CONFIGURED',
+            message: configuredSecret
+              ? 'بيانات اعتماد الإدارة غير صحيحة.'
+              : 'يجب ضبط ARZAQ_LICENSE_ADMIN_SECRET في بيئة السيرفر قبل توليد التراخيص.'
+          }));
         }
         if (!targetMachineId) {
           res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
