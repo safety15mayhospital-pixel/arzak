@@ -12,7 +12,7 @@ Working branch: `fix/security-data-protection`
 
 - **Tenant authentication:** /api/tenants/login now issues a 12-hour HMAC-signed bearer session when ARZAQ_SESSION_SECRET is configured. /api/data validates the session and enforces tenant matching. db-core.js has session-aware API helpers; however, the current index.html does not load db-core.js, so its login UI is not yet integrated.
 - **Tenant admin endpoints:** `/api/tenants/list`, `/api/tenants/toggle-status`, and `/api/license/activate` now require the server-side `ARZAQ_ADMIN_SECRET`; license generation uses the separate `ARZAQ_LICENSE_ADMIN_SECRET`. The main store login requires `ARZAQ_MAIN_STORE_PIN`. Existing deployments must configure these values before using the protected endpoints.
-- **Registration abuse:** `/api/tenants/register` is public and has no rate limit or abuse protection.
+- **Registration abuse:** `/api/tenants/register` now requires the server-side `ARZAQ_ADMIN_SECRET` and caps request bodies at 16 KiB. A distributed rate limit and audit log are still recommended.
 - **Firebase isolation:** storage.js previously used the single Firestore document erp_stores/main for all browser clients. Its automatic reads/writes are now paused; local browser storage remains enabled. Firebase Authentication and per-tenant Firestore Security Rules are still required before cloud sync can resume.
 - **Sync conflict/data loss:** the authenticated /api/data path now uses ETag/If-Match optimistic concurrency. Stale writes return HTTP 409 and are not accepted. The client emits arzaq-sync-conflict; a user-facing conflict-resolution screen and append-only transaction records are still needed.
 - **Unsafe migrations:** `db-core.js` contains automatic deletion/filtering of records by IDs/prefixes and hard-coded balance corrections. These migrations must be replaced with explicit, versioned, backup-first migrations; no live financial data should be deleted automatically.
@@ -59,3 +59,11 @@ Working branch: `fix/security-data-protection`
 - Downloading the server snapshot first creates a timestamped local backup. Cancel leaves the active dataset unchanged.
 - A saved session is resumed only when the local and server JSON snapshots match exactly. If they differ, automatic cloud upload stays disabled.
 - On HTTP 409/428, automatic upload is stopped. The operator must sign in again, review both snapshots, and choose which complete snapshot to keep. This is not an automatic field-level merge.
+
+
+## License signing update
+
+- New license keys use the versioned `LIC2-` format, signed with the server-only `ARZAQ_LICENSE_SIGNING_SECRET` (minimum 32 characters).
+- Existing `LIC-` keys remain verifiable for backward compatibility; this is a migration bridge, not equivalent cryptographic protection. Plan a controlled re-issue of legacy licenses after validating every deployed license file.
+- The license-generation endpoint still requires the separate `ARZAQ_LICENSE_ADMIN_SECRET`; license activation remains protected by `ARZAQ_ADMIN_SECRET`.
+- Do not delete or overwrite existing `data/license.json` files. Test legacy and new license flows on a disposable test installation before production rollout.
