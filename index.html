@@ -2383,7 +2383,6 @@
     let cloudSyncReady = false;
     let cloudPendingServerData = null;
     let cloudPendingLocalData = null;
-    let cloudHasLocalTenantData = false;
 
     function getMainAppStorageKey() {
       return activeCloudTenantCode === 'main' ? STORAGE_KEY : STORAGE_KEY + '__tenant_' + activeCloudTenantCode;
@@ -2453,20 +2452,17 @@
         cloudPendingServerData = await dataResponse.json();
         if (!cloudPendingServerData || !Array.isArray(cloudPendingServerData.inventory)) throw new Error('نسخة السيرفر غير مكتملة؛ لم نغيّر بيانات الجهاز.');
         const targetLocalRaw = localStorage.getItem(getMainAppStorageKeyFor(cloudPendingTenantCode));
-        cloudHasLocalTenantData = Boolean(targetLocalRaw);
         cloudPendingLocalData = null;
         if (targetLocalRaw) {
           try {
             const parsedLocal = JSON.parse(targetLocalRaw);
             if (parsedLocal && Array.isArray(parsedLocal.inventory)) cloudPendingLocalData = parsedLocal;
-            else cloudHasLocalTenantData = false;
           } catch (e) {
-            cloudHasLocalTenantData = false;
+            cloudPendingLocalData = null;
           }
         } else if (cloudPendingTenantCode === activeCloudTenantCode && state && Array.isArray(state.inventory)) {
           // The in-memory state may be used only for the tenant already active on this device.
           cloudPendingLocalData = JSON.parse(JSON.stringify(state));
-          cloudHasLocalTenantData = true;
         }
         document.getElementById('cloud-local-summary').textContent = cloudPendingLocalData
           ? describeCloudSnapshot(cloudPendingLocalData)
@@ -2502,10 +2498,10 @@
         if (!response.ok) throw new Error(result.message || result.error || 'لم يتم رفع البيانات.');
         cloudServerEtag = response.headers.get('ETag') || cloudServerEtag;
         // Switch the active tenant only after the server confirms the upload.
+        localStorage.setItem(getMainAppStorageKeyFor(targetTenantCode), JSON.stringify(cloudPendingLocalData));
+        localStorage.setItem('ARZAQ_ACTIVE_TENANT_CODE', targetTenantCode);
         activeCloudTenantCode = targetTenantCode;
-        localStorage.setItem('ARZAQ_ACTIVE_TENANT_CODE', activeCloudTenantCode);
         cloudSessionToken = targetSessionToken;
-        localStorage.setItem(getMainAppStorageKeyFor(activeCloudTenantCode), JSON.stringify(cloudPendingLocalData));
         state = JSON.parse(JSON.stringify(cloudPendingLocalData));
         cloudSyncReady = true;
         saveState();
@@ -2521,15 +2517,18 @@
     function chooseServerForLocal() {
       if (!cloudPendingServerData) return setCloudSyncStatus('لا توجد نسخة سيرفر جاهزة للتحميل.', true);
       try {
-        activeCloudTenantCode = cloudPendingTenantCode;
-        localStorage.setItem('ARZAQ_ACTIVE_TENANT_CODE', activeCloudTenantCode);
-        cloudSessionToken = localStorage.getItem('ARZAQ_SESSION_TOKEN_' + activeCloudTenantCode) || cloudSessionToken;
+        const targetTenantCode = cloudPendingTenantCode;
+        const targetSessionToken = localStorage.getItem('ARZAQ_SESSION_TOKEN_' + targetTenantCode) || cloudSessionToken;
         const backupKey = cloudPendingLocalData
-          ? 'ARZAQ_LOCAL_BACKUP_' + activeCloudTenantCode + '_' + Date.now()
+          ? 'ARZAQ_LOCAL_BACKUP_' + targetTenantCode + '_' + Date.now()
           : '';
         if (backupKey) localStorage.setItem(backupKey, JSON.stringify(cloudPendingLocalData));
-        state = JSON.parse(JSON.stringify(cloudPendingServerData));
-        localStorage.setItem(getMainAppStorageKey(), JSON.stringify(state));
+        const serverSnapshot = JSON.parse(JSON.stringify(cloudPendingServerData));
+        localStorage.setItem(getMainAppStorageKeyFor(targetTenantCode), JSON.stringify(serverSnapshot));
+        localStorage.setItem('ARZAQ_ACTIVE_TENANT_CODE', targetTenantCode);
+        activeCloudTenantCode = targetTenantCode;
+        cloudSessionToken = targetSessionToken;
+        state = serverSnapshot;
         cloudSyncReady = true;
         updateCloudSyncButton();
         renderAll();
@@ -2545,7 +2544,7 @@
       }
     }
     function cancelCloudChoice() {
-      cloudSyncReady = false; cloudPendingServerData = null; cloudPendingLocalData = null; cloudPendingTenantCode = ''; cloudHasLocalTenantData = false;
+      cloudSyncReady = false; cloudPendingServerData = null; cloudPendingLocalData = null; cloudPendingTenantCode = '';
       setCloudSyncStatus('تم إلغاء الربط. بيانات الجهاز لم تتغير.');
       document.getElementById('cloud-choice-area').classList.add('hidden');
       document.getElementById('cloud-login-area').classList.remove('hidden');
