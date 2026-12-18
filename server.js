@@ -637,11 +637,29 @@ const server = http.createServer((req, res) => {
   if (reqUrl === '/api/tenants/register') {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Admin-Secret');
     if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
 
+    // Public tenant creation would allow arbitrary account and disk-usage creation.
+    // Require the server-side admin secret before accepting any registration payload.
+    const registrationAdminSecret = req.headers['x-admin-secret'] || '';
+    if (!verifyServerSecret(registrationAdminSecret, 'ARZAQ_ADMIN_SECRET')) {
+      res.writeHead(process.env.ARZAQ_ADMIN_SECRET ? 401 : 503, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store'
+      });
+      return res.end(JSON.stringify({
+        ok: false,
+        error: process.env.ARZAQ_ADMIN_SECRET ? 'ADMIN_UNAUTHORIZED' : 'ADMIN_SECRET_NOT_CONFIGURED',
+        message: 'إنشاء متجر جديد متاح للإدارة فقط.'
+      }));
+    }
+
     let body = '';
-    req.on('data', chunk => { body += chunk; });
+    req.on('data', chunk => {
+      body += chunk;
+      if (Buffer.byteLength(body, 'utf8') > 16 * 1024) req.destroy();
+    });
     req.on('end', () => {
       try {
         const { storeName, ownerName, phone, storeCode, pin } = JSON.parse(body || '{}');
