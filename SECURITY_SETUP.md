@@ -19,7 +19,7 @@
 node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
 ```
 
-ولّد أربع قيم منفصلة. ضعها في `ARZAQ_SESSION_SECRET` و`ARZAQ_LICENSE_ADMIN_SECRET` و`ARZAQ_ADMIN_SECRET` و`ARZAQ_MAIN_STORE_PIN` على الترتيب. اجعل PIN الرئيسي قيمة رقمية قوية يسهل إدخالها، ولا تضع أي سر في ملفات المشروع.
+ولّد ثلاث قيم عشوائية منفصلة وضعها في `ARZAQ_SESSION_SECRET` و`ARZAQ_LICENSE_ADMIN_SECRET` و`ARZAQ_ADMIN_SECRET`. ثم اختر PIN رقمياً قوياً للمتجر الرئيسي وضعه في `ARZAQ_MAIN_STORE_PIN`. لا تضع أي سر في ملفات المشروع.
 
 ## طريقة تسجيل الدخول من عميل API
 
