@@ -1,4 +1,4 @@
-const CACHE_NAME = 'arzakstor-live-v1';
+const CACHE_NAME = 'arzakstor-live-v2';
 const CORE_ASSETS = ['./', './index.html', './storage.js', './manifest.json'];
 
 self.addEventListener('install', (event) => {
