@@ -160,6 +160,66 @@ function saveTenantsRegistry(data) {
   fs.writeFileSync(TENANTS_REG_FILE, JSON.stringify(data, null, 2), 'utf8');
 }
 
+const TENANT_PIN_SCRYPT = { N: 16384, r: 8, p: 1, keyLength: 64 };
+
+function hashTenantPin(pin) {
+  const value = String(pin || '');
+  const salt = crypto.randomBytes(16);
+  const derived = crypto.scryptSync(value, salt, TENANT_PIN_SCRYPT.keyLength, {
+    N: TENANT_PIN_SCRYPT.N,
+    r: TENANT_PIN_SCRYPT.r,
+    p: TENANT_PIN_SCRYPT.p,
+    maxmem: 64 * 1024 * 1024
+  });
+  return [
+    'scrypt',
+    TENANT_PIN_SCRYPT.N,
+    TENANT_PIN_SCRYPT.r,
+    TENANT_PIN_SCRYPT.p,
+    salt.toString('base64url'),
+    derived.toString('base64url')
+  ].join('$');
+}
+
+function verifyTenantPin(pin, encodedHash) {
+  if (typeof encodedHash !== 'string') return false;
+  const parts = encodedHash.split('$');
+  if (parts.length !== 6 || parts[0] !== 'scrypt') return false;
+  const N = Number(parts[1]);
+  const r = Number(parts[2]);
+  const p = Number(parts[3]);
+  if (N !== TENANT_PIN_SCRYPT.N || r !== TENANT_PIN_SCRYPT.r || p !== TENANT_PIN_SCRYPT.p) return false;
+  try {
+    const salt = Buffer.from(parts[4], 'base64url');
+    const expected = Buffer.from(parts[5], 'base64url');
+    if (salt.length !== 16 || expected.length !== TENANT_PIN_SCRYPT.keyLength) return false;
+    const actual = crypto.scryptSync(String(pin || ''), salt, expected.length, {
+      N, r, p, maxmem: 64 * 1024 * 1024
+    });
+    return crypto.timingSafeEqual(expected, actual);
+  } catch (e) {
+    return false;
+  }
+}
+
+// Remove PIN-like settings from data exchanged with browsers and stored by the sync API.
+// This is a copy-only operation; it never edits an existing database file during reads.
+const SENSITIVE_PIN_KEYS = new Set([
+  'pin', 'adminpin', 'partnerpin', 'salariespin', 'newyearpin', 'resetzeropin'
+]);
+
+function stripSensitivePinFields(value) {
+  if (Array.isArray(value)) return value.map(stripSensitivePinFields);
+  if (!value || typeof value !== 'object') return value;
+  const clean = {};
+  for (const [key, child] of Object.entries(value)) {
+    const normalized = key.toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (SENSITIVE_PIN_KEYS.has(normalized)) continue;
+    clean[key] = stripSensitivePinFields(child);
+  }
+  return clean;
+}
+
 function sanitizeStoreCode(code) {
   if (!code || typeof code !== 'string') return '';
   return code.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 32);
@@ -178,7 +238,6 @@ function getSeedDataForTenant(tenant) {
   const storeName = tenant.storeName || 'مؤسسة التجارة والخدمات';
   const ownerName = tenant.ownerName || 'الإدارة';
   const phone = tenant.phone || '';
-  const pin = tenant.pin || '';
 
   return {
     version: 2,
@@ -195,14 +254,9 @@ function getSeedDataForTenant(tenant) {
       enableVat: false,
       invoiceFooter: 'شكراً لتعاملكم معنا ونسعد دائماً بخدمتكم 🙏',
       trackingBaseUrl: '',
-      adminPin: pin,
-      partnerPin: pin,
-      salariesPin: pin,
       partnerName: 'الشريك',
       partnerPhone: '',
       partnerSharePercent: 50,
-      newYearPin: '5555',
-      resetZeroPin: '9999',
       quotationTerms: '1. الاستلام بأصل الإيصال أو رقم التليفون المسجل.\n2. نضمن أعلى درجات العناية بالخدمة والجودة.'
     },
     treasury: {
@@ -604,11 +658,12 @@ const server = http.createServer((req, res) => {
           return res.end(JSON.stringify({ ok: false, error: 'هذا المتجر موقوف مؤقتاً من قبل الإدارة.' }));
         }
 
-        const configuredPin = tenant.storeCode === 'main'
-          ? (process.env.ARZAQ_MAIN_STORE_PIN || '')
-          : String(tenant.pin || '');
         const suppliedPin = String(pin || '').trim();
-        if (!configuredPin) {
+        const isMainStore = tenant.storeCode === 'main';
+        const hasStoredHash = typeof tenant.pinHash === 'string' && tenant.pinHash.length > 0;
+        const hasLegacyPin = !hasStoredHash && typeof tenant.pin === 'string' && tenant.pin.length > 0;
+        const configuredMainPin = isMainStore ? (process.env.ARZAQ_MAIN_STORE_PIN || '') : '';
+        if ((isMainStore && !configuredMainPin) || (!isMainStore && !hasStoredHash && !hasLegacyPin)) {
           res.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
           return res.end(JSON.stringify({
             ok: false,
@@ -618,13 +673,32 @@ const server = http.createServer((req, res) => {
               : 'لا يوجد رمز دخول مضبوط لهذا المتجر. تواصل مع الإدارة.'
           }));
         }
-        const expectedPin = Buffer.from(configuredPin);
-        const actualPin = Buffer.from(suppliedPin);
-        const pinMatches = expectedPin.length === actualPin.length &&
-          crypto.timingSafeEqual(expectedPin, actualPin);
+        const pinMatches = isMainStore
+          ? (() => {
+              const expectedPin = Buffer.from(configuredMainPin);
+              const actualPin = Buffer.from(suppliedPin);
+              return expectedPin.length === actualPin.length &&
+                crypto.timingSafeEqual(expectedPin, actualPin);
+            })()
+          : (hasStoredHash
+              ? verifyTenantPin(suppliedPin, tenant.pinHash)
+              : (() => {
+                  const expectedPin = Buffer.from(tenant.pin);
+                  const actualPin = Buffer.from(suppliedPin);
+                  return expectedPin.length === actualPin.length &&
+                    crypto.timingSafeEqual(expectedPin, actualPin);
+                })());
         if (!pinMatches) {
           res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
           return res.end(JSON.stringify({ ok: false, error: 'رمز المرور PIN غير صحيح لهذا المتجر!' }));
+        }
+
+        // Upgrade legacy plaintext PINs only after a successful login.
+        // The user's existing PIN remains unchanged.
+        if (!isMainStore && hasLegacyPin) {
+          tenant.pinHash = hashTenantPin(suppliedPin);
+          delete tenant.pin;
+          saveTenantsRegistry(reg);
         }
 
         const sessionToken = signTenantSession(tenant.storeCode);
@@ -708,7 +782,7 @@ const server = http.createServer((req, res) => {
           storeName: storeName.trim(),
           ownerName: ownerName.trim(),
           phone: (phone || '').trim(),
-          pin: String(pin).trim(),
+          pinHash: hashTenantPin(String(pin).trim()),
           createdAt: new Date().toISOString(),
           status: 'ACTIVE',
           plan: 'standard',
@@ -777,8 +851,9 @@ const server = http.createServer((req, res) => {
           salesCount = (parsed.sales || []).length;
         } catch(e) {}
       }
+      const { pin, pinHash, ...publicTenant } = t;
       return {
-        ...t,
+        ...publicTenant,
         sizeKb,
         lastModified,
         ordersCount,
@@ -885,15 +960,17 @@ const server = http.createServer((req, res) => {
             if (!fs.existsSync(tenantDbPath)) throw e;
           }
         }
-        const raw = fs.readFileSync(tenantDbPath);
-        const etag = '"' + calculateEtag(raw) + '"';
+        const raw = fs.readFileSync(tenantDbPath, 'utf8');
+        const parsed = JSON.parse(raw);
+        const safeSnapshot = Buffer.from(JSON.stringify(stripSensitivePinFields(parsed), null, 2), 'utf8');
+        const etag = '"' + calculateEtag(safeSnapshot) + '"';
         res.writeHead(200, {
           'Content-Type': 'application/json; charset=utf-8',
           'Cache-Control': 'no-store',
           'X-Tenant-Id': tenant.storeCode,
           'ETag': etag
         });
-        return res.end(raw);
+        return res.end(safeSnapshot);
       } catch (e) {
         return sendJson(500, { ok: false, error: 'DATABASE_READ_FAILED', message: 'تعذر قراءة قاعدة بيانات المتجر.' });
       }
@@ -927,8 +1004,10 @@ const server = http.createServer((req, res) => {
               message: 'قاعدة البيانات تغيرت. اسحب أحدث نسخة ثم أعد المحاولة.'
             });
           }
-          const currentRaw = fs.readFileSync(tenantDbPath);
-          const currentEtag = '"' + calculateEtag(currentRaw) + '"';
+          const currentRaw = fs.readFileSync(tenantDbPath, 'utf8');
+          const currentParsed = JSON.parse(currentRaw);
+          const currentSafeSnapshot = Buffer.from(JSON.stringify(stripSensitivePinFields(currentParsed), null, 2), 'utf8');
+          const currentEtag = '"' + calculateEtag(currentSafeSnapshot) + '"';
           if (ifMatch !== currentEtag) {
             return sendJson(409, {
               ok: false,
@@ -942,9 +1021,10 @@ const server = http.createServer((req, res) => {
           if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || !Array.isArray(parsed.inventory)) {
             return sendJson(400, { ok: false, error: 'INVALID_DATABASE_PAYLOAD' });
           }
+          const safeParsed = stripSensitivePinFields(parsed);
           const dataDir = path.dirname(tenantDbPath);
           if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
-          const output = JSON.stringify(parsed, null, 2);
+          const output = JSON.stringify(safeParsed, null, 2);
           const tempPath = tenantDbPath + '.tmp-' + process.pid + '-' + Date.now();
           fs.writeFileSync(tempPath, output, { encoding: 'utf8', flag: 'wx' });
           fs.renameSync(tempPath, tenantDbPath);
