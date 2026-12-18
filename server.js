@@ -234,6 +234,31 @@ function getTenantDbPath(storeCode) {
   return path.join(TENANTS_DIR, `${safe}.json`);
 }
 
+const SERVER_BACKUP_RETENTION = 30;
+
+function createTenantDatabaseBackup(databasePath, storeCode) {
+  if (!fs.existsSync(databasePath)) return null;
+  const safeCode = sanitizeStoreCode(storeCode) || 'main';
+  const backupDir = path.join(ROOT_DIR, 'data', 'backups', safeCode);
+  fs.mkdirSync(backupDir, { recursive: true, mode: 0o700 });
+  const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const backupPath = path.join(backupDir, timestamp + '-' + process.pid + '.json');
+  const tempPath = backupPath + '.tmp';
+  const currentContents = fs.readFileSync(databasePath);
+  try {
+    fs.writeFileSync(tempPath, currentContents, { flag: 'wx', mode: 0o600 });
+    fs.renameSync(tempPath, backupPath);
+  } catch (error) {
+    try { if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath); } catch (_) {}
+    throw error;
+  }
+  const backups = fs.readdirSync(backupDir).filter(name => name.endsWith('.json')).sort().reverse();
+  for (const oldName of backups.slice(SERVER_BACKUP_RETENTION)) {
+    try { fs.unlinkSync(path.join(backupDir, oldName)); } catch (_) {}
+  }
+  return backupPath;
+}
+
 function getSeedDataForTenant(tenant) {
   const storeName = tenant.storeName || 'مؤسسة التجارة والخدمات';
   const ownerName = tenant.ownerName || 'الإدارة';
@@ -1025,9 +1050,22 @@ const server = http.createServer((req, res) => {
           const dataDir = path.dirname(tenantDbPath);
           if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
           const output = JSON.stringify(safeParsed, null, 2);
+          try {
+            createTenantDatabaseBackup(tenantDbPath, tenant.storeCode);
+          } catch (backupError) {
+            return sendJson(503, {
+              ok: false,
+              error: 'DATABASE_BACKUP_FAILED',
+              message: 'تعذر إنشاء نسخة احتياطية آمنة؛ لم يتم تعديل قاعدة البيانات.'
+            });
+          }
           const tempPath = tenantDbPath + '.tmp-' + process.pid + '-' + Date.now();
           fs.writeFileSync(tempPath, output, { encoding: 'utf8', flag: 'wx' });
-          fs.renameSync(tempPath, tenantDbPath);
+          try { fs.renameSync(tempPath, tenantDbPath); }
+          catch (writeError) {
+            try { if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath); } catch (_) {}
+            throw writeError;
+          }
           const newEtag = '"' + calculateEtag(Buffer.from(output, 'utf8')) + '"';
           return sendJson(200, {
             ok: true,
@@ -1048,10 +1086,26 @@ const server = http.createServer((req, res) => {
     reqUrl = '/index.html';
   }
 
-  const filePath = path.join(ROOT_DIR, decodeURIComponent(reqUrl));
+  let decodedRequestPath;
+  try {
+    decodedRequestPath = decodeURIComponent(String(reqUrl).split('?')[0]).split(String.fromCharCode(92)).join('/');
+  } catch (decodeError) {
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+    return res.end('400 Bad Request');
+  }
 
-  // Security: Prevent path traversal
-  if (!filePath.startsWith(ROOT_DIR)) {
+  const normalizedRequestPath = path.posix.normalize('/' + decodedRequestPath.split('/').filter(Boolean).join('/'));
+  // Never serve tenant databases, registry files, licenses, or server-side backups as static assets.
+  if (normalizedRequestPath === '/data' || normalizedRequestPath.startsWith('/data/')) {
+    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+    return res.end('403 Forbidden');
+  }
+
+  const filePath = path.resolve(ROOT_DIR, '.' + normalizedRequestPath);
+  const relativeFilePath = path.relative(ROOT_DIR, filePath);
+
+  // Security: Prevent traversal outside the application directory.
+  if (relativeFilePath === '..' || relativeFilePath.startsWith('..' + path.sep) || path.isAbsolute(relativeFilePath)) {
     res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
     return res.end('403 Forbidden');
   }

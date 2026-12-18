@@ -124,6 +124,14 @@ async function run() {
     assert.ok(initialEtag);
     const initialData = await initialResponse.json();
 
+    const publicDatabase = await fetch(baseUrl + '/data/arzaq-db.json');
+    assert.equal(publicDatabase.status, 403);
+    const publicRegistry = await fetch(baseUrl + '/data/tenants_registry.json');
+    assert.equal(publicRegistry.status, 403);
+    const encodedDataPath = await fetch(baseUrl + '/%64ata/arzaq-db.json');
+    assert.equal(encodedDataPath.status, 403);
+
+
     const noRevision = await fetch(baseUrl + '/api/data', {
       method: 'POST',
       headers: { ...headers, 'Content-Type': 'application/json' },
@@ -148,6 +156,13 @@ async function run() {
     assert.equal(saved.status, 200);
     const newEtag = saved.headers.get('ETag');
     assert.ok(newEtag);
+    const backupDir = path.join(dataDir, 'backups', 'main');
+    const backupFiles = fs.readdirSync(backupDir).filter(name => name.endsWith('.json'));
+    assert.equal(backupFiles.length, 1);
+    const previousSnapshot = JSON.parse(fs.readFileSync(path.join(backupDir, backupFiles[0]), 'utf8'));
+    assert.deepEqual(previousSnapshot.inventory, initialData.inventory);
+    const publicBackup = await fetch(baseUrl + '/data/backups/main/' + backupFiles[0]);
+    assert.equal(publicBackup.status, 403);
 
     const staleWrite = await fetch(baseUrl + '/api/data', {
       method: 'POST',
