@@ -13,7 +13,7 @@
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js"></script>
-  <script src="storage.js?v=3"></script>
+  <script src="storage.js?v=4"></script>
   <style>
     body {
       font-family: 'IBM Plex Sans Arabic', 'Cairo', system-ui, -apple-system, 'Segoe UI', Tahoma, sans-serif;
@@ -9960,7 +9960,7 @@ ${JSON.stringify(ctx)}
 <script>
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     window.addEventListener('load', function() {
-      navigator.serviceWorker.register('./sw.js?v=1').then(function(reg) {
+      navigator.serviceWorker.register('./sw.js?v=2').then(function(reg) {
         // فحص تلقائي عن أي تحديث جديد للتطبيق كل 5 دقائق وعند فتح الموبايل
         setInterval(function() { reg.update(); }, 5 * 60 * 1000);
         document.addEventListener('visibilitychange', function() {
