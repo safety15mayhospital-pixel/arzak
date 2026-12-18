@@ -13,7 +13,7 @@
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js"></script>
-  <script src="storage.js?v=3"></script>
+  <script src="storage.js?v=4"></script>
   <style>
     body {
       font-family: 'IBM Plex Sans Arabic', 'Cairo', system-ui, -apple-system, 'Segoe UI', Tahoma, sans-serif;
@@ -2342,8 +2342,244 @@
     <span id="toast-msg"></span>
   </div>
 
+  <button type="button" onclick="openCloudSyncPanel()" class="fixed bottom-5 right-5 z-40 px-4 py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs shadow-xl border border-indigo-300/30 flex items-center gap-2">
+    <i data-lucide="cloud" class="w-4 h-4"></i><span id="cloud-sync-button-label">ربط المزامنة</span>
+  </button>
+  <div id="cloud-sync-panel" class="hidden fixed inset-0 z-[80] bg-slate-950/80 backdrop-blur-sm p-4 flex items-center justify-center">
+    <div class="w-full max-w-md bg-slate-900 border border-slate-700 rounded-3xl p-5 shadow-2xl">
+      <div class="flex items-center justify-between mb-4">
+        <div><h2 class="text-white font-black text-lg">مزامنة محل الأرزاق</h2><p class="text-slate-400 text-xs mt-1">ربط آمن بين الموبايل والكمبيوتر</p></div>
+        <button type="button" onclick="closeCloudSyncPanel()" class="text-slate-400 hover:text-white text-2xl">×</button>
+      </div>
+      <div id="cloud-login-area">
+        <label class="block text-slate-300 text-xs font-bold mb-1">كود المتجر</label>
+        <input id="cloud-store-code" autocomplete="username" class="w-full rounded-xl bg-slate-950 border border-slate-700 text-white p-3 mb-3" placeholder="مثال: main">
+        <label class="block text-slate-300 text-xs font-bold mb-1">رمز الدخول PIN</label>
+        <input id="cloud-store-pin" type="password" inputmode="numeric" autocomplete="current-password" class="w-full rounded-xl bg-slate-950 border border-slate-700 text-white p-3 mb-3" placeholder="رمز دخول المتجر">
+        <button type="button" onclick="startCloudLogin()" id="cloud-login-button" class="w-full rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black p-3">تسجيل الدخول والتحقق من النسخ</button>
+      </div>
+      <div id="cloud-choice-area" class="hidden">
+        <div class="rounded-xl bg-amber-950/40 border border-amber-700/40 p-3 text-amber-200 text-xs leading-6 mb-3">راجع ملخص النسختين جيداً قبل الاختيار. لن يتم حذف النسخة الأخرى.</div>
+        <div class="grid grid-cols-1 gap-2 mb-3">
+          <div class="rounded-xl bg-slate-950 border border-slate-700 p-3"><div class="text-emerald-300 font-black text-xs mb-1">بيانات هذا الجهاز</div><div id="cloud-local-summary" class="text-slate-300 text-xs leading-6">لم يتم الفحص بعد</div></div>
+          <div class="rounded-xl bg-slate-950 border border-slate-700 p-3"><div class="text-sky-300 font-black text-xs mb-1">بيانات السيرفر</div><div id="cloud-server-summary" class="text-slate-300 text-xs leading-6">لم يتم الفحص بعد</div></div>
+        </div>
+        <button type="button" onclick="chooseLocalForCloud()" class="w-full rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white font-black p-3 mb-2">اعتماد بيانات هذا الجهاز ورفعها للسيرفر</button>
+        <button type="button" onclick="chooseServerForLocal()" class="w-full rounded-xl bg-sky-700 hover:bg-sky-600 text-white font-black p-3 mb-2">تحميل نسخة السيرفر إلى هذا الجهاز</button>
+        <button type="button" onclick="cancelCloudChoice()" class="w-full rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold p-3">ليس الآن</button>
+      </div>
+      <div id="cloud-sync-status" role="status" class="text-xs text-slate-400 mt-3 leading-6">المزامنة غير متصلة. بيانات الجهاز تُحفظ محليًا كالمعتاد.</div>
+    </div>
+  </div>
+
   <script>
     const STORAGE_KEY = 'arzaq_goods_dark_v5';
+    let activeCloudTenantCode = (function() {
+      try { return localStorage.getItem('ARZAQ_ACTIVE_TENANT_CODE') || 'main'; } catch (e) { return 'main'; }
+    })();
+    let cloudPendingTenantCode = '';
+    let cloudSessionToken = '';
+    let cloudServerEtag = '';
+    let cloudSyncReady = false;
+    let cloudPendingServerData = null;
+    let cloudPendingLocalData = null;
+
+    function getMainAppStorageKey() {
+      return activeCloudTenantCode === 'main' ? STORAGE_KEY : STORAGE_KEY + '__tenant_' + activeCloudTenantCode;
+    }
+    function getMainAppStorageKeyFor(code) {
+      return code === 'main' ? STORAGE_KEY : STORAGE_KEY + '__tenant_' + code;
+    }
+    function describeCloudSnapshot(data) {
+      const count = (key) => Array.isArray(data && data[key]) ? data[key].length : 0;
+      const money = Number(data && data.cashDrawer || 0).toLocaleString('ar-EG');
+      return 'المحل: ' + String(data && data.storeName || 'غير محدد') +
+        ' | الأصناف: ' + count('inventory') +
+        ' | المبيعات: ' + count('sales') +
+        ' | المشتريات: ' + count('purchases') +
+        ' | درج النقدية: ' + money + ' ج.م';
+    }
+    function setCloudSyncStatus(message, isError) {
+      const el = document.getElementById('cloud-sync-status');
+      if (el) el.textContent = message;
+      if (el) el.className = 'text-xs mt-3 leading-6 ' + (isError ? 'text-rose-300' : 'text-slate-300');
+    }
+    function updateCloudSyncButton() {
+      const label = document.getElementById('cloud-sync-button-label');
+      if (label) label.textContent = cloudSyncReady ? 'المزامنة متصلة' : 'ربط المزامنة';
+    }
+    function openCloudSyncPanel() {
+      document.getElementById('cloud-sync-panel').classList.remove('hidden');
+      document.getElementById('cloud-login-area').classList.remove('hidden');
+      document.getElementById('cloud-choice-area').classList.add('hidden');
+      setCloudSyncStatus(cloudSyncReady ? 'المزامنة متصلة بهذا المتجر.' : 'المزامنة غير متصلة. بيانات الجهاز تُحفظ محليًا كالمعتاد.');
+    }
+    function closeCloudSyncPanel() {
+      document.getElementById('cloud-sync-panel').classList.add('hidden');
+    }
+    // Replace the legacy Firebase popup with the authenticated tenant sync panel.
+    window.openSyncInfoOrLink = openCloudSyncPanel;
+    window.linkExternalDbFile = openCloudSyncPanel;
+    window.persistStateExternal = function () { /* Legacy Firebase sync intentionally disabled. */ };
+    async function startCloudLogin() {
+      const code = (document.getElementById('cloud-store-code').value || '').trim().toLowerCase();
+      const pin = document.getElementById('cloud-store-pin').value || '';
+      const button = document.getElementById('cloud-login-button');
+      if (!code || !pin) return setCloudSyncStatus('أدخل كود المتجر ورمز الدخول أولاً.', true);
+      button.disabled = true;
+      button.textContent = 'جارٍ التحقق...';
+      cloudSyncReady = false;
+      try {
+        const loginResponse = await fetch('/api/tenants/login', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store',
+          body: JSON.stringify({ storeCode: code, pin })
+        });
+        const loginResult = await loginResponse.json().catch(() => ({}));
+        if (!loginResponse.ok || !loginResult.ok || !loginResult.token) throw new Error(loginResult.message || loginResult.error || 'تعذر تسجيل الدخول.');
+        cloudPendingTenantCode = loginResult.storeCode;
+        cloudSessionToken = loginResult.token;
+        localStorage.setItem('ARZAQ_SESSION_TOKEN_' + cloudPendingTenantCode, cloudSessionToken);
+        const dataResponse = await fetch('/api/data', {
+          method: 'GET',
+          headers: { 'Authorization': 'Bearer ' + cloudSessionToken, 'X-Tenant-Id': cloudPendingTenantCode },
+          cache: 'no-store'
+        });
+        if (!dataResponse.ok) {
+          const errorData = await dataResponse.json().catch(() => ({}));
+          throw new Error(errorData.message || errorData.error || 'تعذر قراءة نسخة السيرفر. تحقق من الترخيص وإعدادات السيرفر.');
+        }
+        cloudServerEtag = dataResponse.headers.get('ETag') || '';
+        cloudPendingServerData = await dataResponse.json();
+        if (!cloudPendingServerData || !Array.isArray(cloudPendingServerData.inventory)) throw new Error('نسخة السيرفر غير مكتملة؛ لم نغيّر بيانات الجهاز.');
+        const targetLocalRaw = localStorage.getItem(getMainAppStorageKeyFor(cloudPendingTenantCode));
+        cloudPendingLocalData = targetLocalRaw
+          ? JSON.parse(targetLocalRaw)
+          : JSON.parse(JSON.stringify(state));
+        if (!cloudPendingLocalData || !Array.isArray(cloudPendingLocalData.inventory)) {
+          cloudPendingLocalData = JSON.parse(JSON.stringify(state));
+        }
+        document.getElementById('cloud-local-summary').textContent = describeCloudSnapshot(cloudPendingLocalData);
+        document.getElementById('cloud-server-summary').textContent = describeCloudSnapshot(cloudPendingServerData);
+        document.getElementById('cloud-login-area').classList.add('hidden');
+        document.getElementById('cloud-choice-area').classList.remove('hidden');
+        setCloudSyncStatus('تم التحقق من المتجر. اختر النسخة التي تريد اعتمادها. لم يتم تغيير أي بيانات حتى الآن.');
+      } catch (error) {
+        setCloudSyncStatus(error.message || 'حدث خطأ أثناء الاتصال.', true);
+      } finally {
+        button.disabled = false;
+        button.textContent = 'تسجيل الدخول والتحقق من النسخ';
+      }
+    }
+    async function chooseLocalForCloud() {
+      if (!cloudPendingLocalData || !cloudSessionToken || !cloudServerEtag) return setCloudSyncStatus('لا توجد نسخة محلية أو مراجعة سيرفر مؤكدة. أعد تسجيل الدخول.', true);
+      try {
+        activeCloudTenantCode = cloudPendingTenantCode;
+        localStorage.setItem('ARZAQ_ACTIVE_TENANT_CODE', activeCloudTenantCode);
+        cloudSessionToken = localStorage.getItem('ARZAQ_SESSION_TOKEN_' + activeCloudTenantCode) || cloudSessionToken;
+        const tenantKey = getMainAppStorageKeyFor(activeCloudTenantCode);
+        localStorage.setItem(tenantKey, JSON.stringify(cloudPendingLocalData));
+        const response = await fetch('/api/data', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + cloudSessionToken, 'X-Tenant-Id': activeCloudTenantCode, 'If-Match': cloudServerEtag },
+          cache: 'no-store', body: JSON.stringify(cloudPendingLocalData)
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.message || result.error || 'لم يتم رفع البيانات.');
+        cloudServerEtag = response.headers.get('ETag') || cloudServerEtag;
+        state = cloudPendingLocalData;
+        cloudSyncReady = true;
+        saveState();
+        updateCloudSyncButton();
+        setCloudSyncStatus('تم اعتماد بيانات هذا الجهاز ورفعها بنجاح. المزامنة الآن متصلة.');
+        cloudPendingServerData = null; cloudPendingLocalData = null;
+        document.getElementById('cloud-choice-area').classList.add('hidden');
+        setTimeout(closeCloudSyncPanel, 1200);
+      } catch (error) {
+        setCloudSyncStatus(error.message || 'تعذر رفع النسخة المحلية. بيانات الجهاز ما زالت محفوظة.', true);
+      }
+    }
+    function chooseServerForLocal() {
+      if (!cloudPendingServerData) return setCloudSyncStatus('لا توجد نسخة سيرفر جاهزة للتحميل.', true);
+      try {
+        activeCloudTenantCode = cloudPendingTenantCode;
+        localStorage.setItem('ARZAQ_ACTIVE_TENANT_CODE', activeCloudTenantCode);
+        cloudSessionToken = localStorage.getItem('ARZAQ_SESSION_TOKEN_' + activeCloudTenantCode) || cloudSessionToken;
+        const backupKey = 'ARZAQ_LOCAL_BACKUP_' + activeCloudTenantCode + '_' + Date.now();
+        localStorage.setItem(backupKey, JSON.stringify(cloudPendingLocalData || state));
+        state = JSON.parse(JSON.stringify(cloudPendingServerData));
+        localStorage.setItem(getMainAppStorageKey(), JSON.stringify(state));
+        cloudSyncReady = true;
+        updateCloudSyncButton();
+        renderAll();
+        saveState();
+        setCloudSyncStatus('تم تحميل نسخة السيرفر مع الاحتفاظ بنسخة احتياطية محلية: ' + backupKey);
+        cloudPendingServerData = null; cloudPendingLocalData = null;
+        document.getElementById('cloud-choice-area').classList.add('hidden');
+        setTimeout(closeCloudSyncPanel, 1800);
+      } catch (error) {
+        setCloudSyncStatus('تعذر تطبيق نسخة السيرفر. النسخة المحلية لم تُحذف.', true);
+      }
+    }
+    function cancelCloudChoice() {
+      cloudSyncReady = false; cloudPendingServerData = null; cloudPendingLocalData = null; cloudPendingTenantCode = '';
+      setCloudSyncStatus('تم إلغاء الربط. بيانات الجهاز لم تتغير.');
+      document.getElementById('cloud-choice-area').classList.add('hidden');
+      document.getElementById('cloud-login-area').classList.remove('hidden');
+    }
+    async function pushMainAppStateToServer() {
+      if (!cloudSyncReady || !cloudSessionToken || !cloudServerEtag) return;
+      try {
+        const response = await fetch('/api/data', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + cloudSessionToken, 'X-Tenant-Id': activeCloudTenantCode, 'If-Match': cloudServerEtag },
+          cache: 'no-store', body: JSON.stringify(state)
+        });
+        const result = await response.json().catch(() => ({}));
+        if (response.status === 409 || response.status === 428) {
+          cloudSyncReady = false;
+          setCloudSyncStatus('يوجد تعديل أحدث على جهاز آخر. أوقفنا الرفع التلقائي لحماية البيانات؛ افتح المزامنة لمراجعة النسخ.', true);
+          updateCloudSyncButton(); return;
+        }
+        if (!response.ok) throw new Error(result.message || result.error || 'فشل حفظ المزامنة.');
+        cloudServerEtag = response.headers.get('ETag') || cloudServerEtag;
+        setCloudSyncStatus('آخر حفظ سحابي ناجح: ' + new Date().toLocaleTimeString('ar-EG'));
+      } catch (error) {
+        setCloudSyncStatus('تعذر الحفظ السحابي؛ بياناتك محفوظة محليًا. ' + (error.message || ''), true);
+      }
+    }
+    function scheduleMainAppCloudSave() {
+      if (!cloudSyncReady) return;
+      clearTimeout(window._arzaqMainCloudSaveTimer);
+      window._arzaqMainCloudSaveTimer = setTimeout(pushMainAppStateToServer, 700);
+    }
+    async function resumeCloudSessionSafely() {
+      if (!activeCloudTenantCode || activeCloudTenantCode === 'main' && !localStorage.getItem('ARZAQ_ACTIVE_TENANT_CODE')) return;
+      try {
+        cloudSessionToken = localStorage.getItem('ARZAQ_SESSION_TOKEN_' + activeCloudTenantCode) || '';
+        if (!cloudSessionToken) return;
+        const response = await fetch('/api/data', {
+          headers: { 'Authorization': 'Bearer ' + cloudSessionToken, 'X-Tenant-Id': activeCloudTenantCode },
+          cache: 'no-store'
+        });
+        if (!response.ok) return;
+        const remote = await response.json();
+        if (!remote || !Array.isArray(remote.inventory)) return;
+        cloudServerEtag = response.headers.get('ETag') || '';
+        const localText = JSON.stringify(state);
+        const remoteText = JSON.stringify(remote);
+        if (localText === remoteText) {
+          cloudSyncReady = true;
+          updateCloudSyncButton();
+          setCloudSyncStatus('تم استعادة جلسة المزامنة بأمان.');
+        } else {
+          cloudSyncReady = false;
+          setCloudSyncStatus('توجد اختلافات بين بيانات هذا الجهاز والسيرفر. لم نغيّر أي نسخة؛ افتح ربط المزامنة واختر النسخة المناسبة.', true);
+        }
+      } catch (e) {
+        cloudSyncReady = false;
+      }
+    }
+
 
     function todayISO() {
       return new Date().toISOString().slice(0, 10);
@@ -2965,7 +3201,7 @@
 
     function loadState() {
       try {
-        const raw = localStorage.getItem(STORAGE_KEY);
+        const raw = localStorage.getItem(getMainAppStorageKey());
         if (raw) {
           const parsed = JSON.parse(raw);
           const isOldDemoOnly = parsed && Array.isArray(parsed.purchases) && parsed.purchases.length === 0 && Array.isArray(parsed.sales) && parsed.sales.length === 0 && parsed.inventory?.[0]?.name === 'شراب كرتونة احمد';
@@ -2996,8 +3232,9 @@
         if (Array.isArray(state.activityLogs) && state.activityLogs.length > 500) {
           state.activityLogs = state.activityLogs.slice(0, 500);
         }
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        localStorage.setItem(getMainAppStorageKey(), JSON.stringify(state));
         if (typeof window.persistStateExternal === 'function') window.persistStateExternal(state);
+        scheduleMainAppCloudSave();
       } catch (e) {}
     }
 
@@ -9731,6 +9968,8 @@ ${JSON.stringify(ctx)}
 <script>
   (function() {
     function startRealtimeSync() {
+      if (typeof resumeCloudSessionSafely === 'function') resumeCloudSessionSafely();
+
       if (typeof window.initExternalStorage === 'function') {
         window.initExternalStorage();
       }
@@ -9746,7 +9985,7 @@ ${JSON.stringify(ctx)}
 <script>
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     window.addEventListener('load', function() {
-      navigator.serviceWorker.register('./sw.js?v=1').then(function(reg) {
+      navigator.serviceWorker.register('./sw.js?v=2').then(function(reg) {
         // فحص تلقائي عن أي تحديث جديد للتطبيق كل 5 دقائق وعند فتح الموبايل
         setInterval(function() { reg.update(); }, 5 * 60 * 1000);
         document.addEventListener('visibilitychange', function() {
