@@ -2434,7 +2434,13 @@
         cloudServerEtag = dataResponse.headers.get('ETag') || '';
         cloudPendingServerData = await dataResponse.json();
         if (!cloudPendingServerData || !Array.isArray(cloudPendingServerData.inventory)) throw new Error('نسخة السيرفر غير مكتملة؛ لم نغيّر بيانات الجهاز.');
-        cloudPendingLocalData = JSON.parse(JSON.stringify(state));
+        const targetLocalRaw = localStorage.getItem(getMainAppStorageKeyFor(cloudPendingTenantCode));
+        cloudPendingLocalData = targetLocalRaw
+          ? JSON.parse(targetLocalRaw)
+          : JSON.parse(JSON.stringify(state));
+        if (!cloudPendingLocalData || !Array.isArray(cloudPendingLocalData.inventory)) {
+          cloudPendingLocalData = JSON.parse(JSON.stringify(state));
+        }
         document.getElementById('cloud-login-area').classList.add('hidden');
         document.getElementById('cloud-choice-area').classList.remove('hidden');
         setCloudSyncStatus('تم التحقق من المتجر. اختر النسخة التي تريد اعتمادها. لم يتم تغيير أي بيانات حتى الآن.');
