@@ -1088,13 +1088,13 @@ const server = http.createServer((req, res) => {
 
   let decodedRequestPath;
   try {
-    decodedRequestPath = decodeURIComponent(String(reqUrl).split('?')[0]).replace(/\\/g, '/');
+    decodedRequestPath = decodeURIComponent(String(reqUrl).split('?')[0]).split(String.fromCharCode(92)).join('/');
   } catch (decodeError) {
     res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
     return res.end('400 Bad Request');
   }
 
-  const normalizedRequestPath = path.posix.normalize('/' + decodedRequestPath.replace(/^\\/+/, ''));
+  const normalizedRequestPath = path.posix.normalize('/' + decodedRequestPath.split('/').filter(Boolean).join('/'));
   // Never serve tenant databases, registry files, licenses, or server-side backups as static assets.
   if (normalizedRequestPath === '/data' || normalizedRequestPath.startsWith('/data/')) {
     res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
