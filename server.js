@@ -521,7 +521,15 @@ const server = http.createServer((req, res) => {
           return res.end(JSON.stringify({ ok: false, error: 'يرجى إدخال كود الجهاز المطلوب ترخيصه!' }));
         }
         const key = generateLicenseKey(targetMachineId);
-        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        if (!key) {
+          res.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+          return res.end(JSON.stringify({
+            ok: false,
+            error: 'LICENSE_SIGNING_SECRET_NOT_CONFIGURED',
+            message: 'يجب ضبط ARZAQ_LICENSE_SIGNING_SECRET على السيرفر قبل إصدار تراخيص جديدة.'
+          }));
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
         return res.end(JSON.stringify({ ok: true, targetMachineId: targetMachineId.trim().toUpperCase(), licenseKey: key }));
       } catch (e) {
         res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
