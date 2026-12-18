@@ -60,7 +60,8 @@ function generateLicenseKey(machineId) {
   const signingSecret = process.env.ARZAQ_LICENSE_SIGNING_SECRET || '';
   if (!machineId || signingSecret.length < 32) return '';
   const hash = crypto.createHmac('sha256', signingSecret).update(machineId.trim().toUpperCase()).digest('hex').toUpperCase();
-  return `LIC2-${hash.slice(0, 4)}-${hash.slice(4, 8)}-${hash.slice(8, 12)}-${hash.slice(12, 16)}`;
+  const groups = hash.match(/.{1,8}/g) || [];
+  return 'LIC2-' + groups.join('-');
 }
 
 function verifyLicense(machineId, licenseKey) {
