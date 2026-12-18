@@ -10,11 +10,11 @@ Working branch: `fix/security-data-protection`
 
 ## Critical issues still requiring implementation
 
-- **Tenant authentication:** `/api/tenants/login` validates a PIN but does not issue a signed session/token. `/api/data` currently resolves tenant identity from request headers; a store code is not proof of identity.
+- **Tenant authentication:** /api/tenants/login now issues a 12-hour HMAC-signed bearer session when ARZAQ_SESSION_SECRET is configured. /api/data validates the session and enforces tenant matching. db-core.js has session-aware API helpers; however, the current index.html does not load db-core.js, so its login UI is not yet integrated.
 - **Tenant admin endpoints:** `/api/tenants/list` and `/api/tenants/toggle-status` still use the legacy hard-coded administrator PIN and must be migrated to server-side credentials/sessions.
 - **Registration abuse:** `/api/tenants/register` is public and has no rate limit or abuse protection.
-- **Firebase isolation:** `storage.js` uses the single Firestore document `erp_stores/main` for all browser clients. It must not be used for multi-tenant customer data until Firebase Authentication and per-tenant Firestore Security Rules are implemented and verified.
-- **Sync conflict/data loss:** whole-database last-write-wins sync can overwrite newer changes from another device. A revision/ETag protocol, conflict handling, and append-only transaction records are needed.
+- **Firebase isolation:** storage.js previously used the single Firestore document erp_stores/main for all browser clients. Its automatic reads/writes are now paused; local browser storage remains enabled. Firebase Authentication and per-tenant Firestore Security Rules are still required before cloud sync can resume.
+- **Sync conflict/data loss:** the authenticated /api/data path now uses ETag/If-Match optimistic concurrency. Stale writes return HTTP 409 and are not accepted. The client emits arzaq-sync-conflict; a user-facing conflict-resolution screen and append-only transaction records are still needed.
 - **Unsafe migrations:** `db-core.js` contains automatic deletion/filtering of records by IDs/prefixes and hard-coded balance corrections. These migrations must be replaced with explicit, versioned, backup-first migrations; no live financial data should be deleted automatically.
 - **Split data stores:** `index.html` uses `arzaq_goods_dark_v5`, while `db-core.js` uses a tenant-specific key. The invoice and main app flows need a single verified data model and migration plan.
 - **Client-side PINs and secrets:** default PIN values in browser-side data are not an access-control boundary.
@@ -36,3 +36,14 @@ Working branch: `fix/security-data-protection`
 4. Simulate two devices editing concurrently and confirm no update is silently lost.
 5. Run backup/restore and migration tests against copies of real data.
 6. Run syntax checks and end-to-end tests on desktop, Android browser/PWA, and offline mode.
+
+
+## Additional changes in the authentication/sync phase
+
+- Tenant sessions expire after 12 hours and are signed with HMAC-SHA256 using a server-only secret.
+- The login endpoint rate-limits repeated attempts per source IP (in-process limiter; an edge/proxy rate limit is still recommended).
+- The /api/data endpoint now requires a valid bearer session and exact tenant match.
+- Server-side writes use ETag/If-Match. A stale client receives HTTP 409; a write without an ETag receives HTTP 428. The server does not silently overwrite a newer version.
+- The db-core.js client stores the session token and server ETag per tenant and emits an arzaq-sync-conflict event for UI handling.
+- The main index.html app still uses its own state store and does not load db-core.js. Integration of a login screen and a safe local-vs-server conflict recovery flow remains outstanding.
+- Configure ARZAQ_SESSION_SECRET (at least 32 characters, preferably generated from 48 random bytes) in the server host before using the tenant login/API.
