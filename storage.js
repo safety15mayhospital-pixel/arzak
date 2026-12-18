@@ -60,25 +60,15 @@
     if (typeof refreshIcons === 'function') refreshIcons();
   }
 
+  // SECURITY HOLD:
+  // The legacy client sync points every browser at the same public document
+  // (erp_stores/main). Do not read or write that shared document until Firebase
+  // Authentication and tenant-scoped Firestore Security Rules are deployed.
+  // Local app storage remains available; no local or cloud records are deleted.
   function ensureFirebaseInit() {
-    if (_db && _docRef) return true;
-    if (typeof window.firebase === 'undefined' || !window.firebase.firestore) {
-      _lastError = 'تعذر تحميل مكتبة Firebase (تأكد من الاتصال بالإنترنت)';
-      updateStorageBadge('error', 'أوفلاين');
-      return false;
-    }
-    try {
-      if (!firebase.apps || firebase.apps.length === 0) {
-        firebase.initializeApp(FIREBASE_CONFIG);
-      }
-      _db = firebase.firestore();
-      _docRef = _db.collection(DOC_COLLECTION).doc(DOC_ID);
-      return true;
-    } catch (e) {
-      _lastError = e && e.message ? e.message : String(e);
-      updateStorageBadge('error', 'خطأ اتصال');
-      return false;
-    }
+    _lastError = 'تم إيقاف المزامنة السحابية القديمة مؤقتاً لحماية بيانات المتاجر. يلزم تفعيل تسجيل الدخول وقواعد عزل Firebase أولاً.';
+    updateStorageBadge('error', 'المزامنة موقوفة للحماية');
+    return false;
   }
 
   function applyRemoteState(data, meta, showNotice) {
