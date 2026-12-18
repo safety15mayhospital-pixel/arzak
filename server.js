@@ -46,23 +46,36 @@ function getMachineFingerprint() {
   return `ARZAQ-${hash.slice(0, 4)}-${hash.slice(4, 8)}-${hash.slice(8, 12)}-${hash.slice(12, 16)}`;
 }
 
-const LICENSE_SALT = 'ARZAQ_BELLAH_PROTECTION_KEY_SALT_2026_MASTER_SECRET';
+// Legacy verifier is retained only so already-issued LIC- keys keep working.
+// New licenses use a server-only secret and the versioned LIC2- format.
+const LEGACY_LICENSE_SALT = 'ARZAQ_BELLAH_PROTECTION_KEY_SALT_2026_MASTER_SECRET';
+
+function generateLegacyLicenseKey(machineId) {
+  if (!machineId) return '';
+  const hash = crypto.createHmac('sha256', LEGACY_LICENSE_SALT).update(machineId.trim().toUpperCase()).digest('hex').toUpperCase();
+  return `LIC-${hash.slice(0, 4)}-${hash.slice(4, 8)}-${hash.slice(8, 12)}-${hash.slice(12, 16)}`;
+}
 
 function generateLicenseKey(machineId) {
-  if (!machineId) return '';
-  const hash = crypto.createHmac('sha256', LICENSE_SALT).update(machineId.trim().toUpperCase()).digest('hex').toUpperCase();
-  return `LIC-${hash.slice(0, 4)}-${hash.slice(4, 8)}-${hash.slice(8, 12)}-${hash.slice(12, 16)}`;
+  const signingSecret = process.env.ARZAQ_LICENSE_SIGNING_SECRET || '';
+  if (!machineId || signingSecret.length < 32) return '';
+  const hash = crypto.createHmac('sha256', signingSecret).update(machineId.trim().toUpperCase()).digest('hex').toUpperCase();
+  return `LIC2-${hash.slice(0, 4)}-${hash.slice(4, 8)}-${hash.slice(8, 12)}-${hash.slice(12, 16)}`;
 }
 
 function verifyLicense(machineId, licenseKey) {
   if (!licenseKey || typeof licenseKey !== 'string') return false;
-  return licenseKey.trim().toUpperCase() === generateLicenseKey(machineId);
+  const supplied = licenseKey.trim().toUpperCase();
+  if (supplied.startsWith('LIC2-')) {
+    const expected = generateLicenseKey(machineId);
+    return !!expected && supplied === expected;
+  }
+  // Backward compatibility for licenses already issued before this update.
+  return supplied === generateLegacyLicenseKey(machineId);
 }
 
 const LICENSE_FILE = path.join(ROOT_DIR, 'data', 'license.json');
 const currentMachineId = getMachineFingerprint();
-
-const MASTER_DEVELOPER_MACHINE = 'ARZAQ-FA0C-1EB2-1BB4-A248';
 
 function getLicenseStatus() {
   if (!fs.existsSync(LICENSE_FILE)) {
