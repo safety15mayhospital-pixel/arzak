@@ -119,7 +119,7 @@ function getTenantsRegistry() {
           storeName: 'محل الأرزاق بالله (المتجر الرئيسي)',
           ownerName: 'الإدارة العامة',
           phone: '',
-          pin: '1234',
+          pin: '',
           createdAt: new Date().toISOString(),
           status: 'ACTIVE',
           plan: 'master',
@@ -164,7 +164,7 @@ function getSeedDataForTenant(tenant) {
   const storeName = tenant.storeName || 'مؤسسة التجارة والخدمات';
   const ownerName = tenant.ownerName || 'الإدارة';
   const phone = tenant.phone || '';
-  const pin = tenant.pin || '1234';
+  const pin = tenant.pin || '';
 
   return {
     version: 2,
@@ -274,6 +274,16 @@ function isTenantLoginRateLimited(req) {
 }
 
 const TENANT_SESSION_TTL_SECONDS = 12 * 60 * 60;
+
+function verifyServerSecret(suppliedValue, envName) {
+  const configured = process.env[envName] || '';
+  const supplied = typeof suppliedValue === 'string' ? suppliedValue : '';
+  const expectedBuffer = Buffer.from(configured);
+  const suppliedBuffer = Buffer.from(supplied);
+  return configured.length >= 32 &&
+    expectedBuffer.length === suppliedBuffer.length &&
+    crypto.timingSafeEqual(expectedBuffer, suppliedBuffer);
+}
 
 function getTenantSessionSecret() {
   return process.env.ARZAQ_SESSION_SECRET || '';
@@ -423,10 +433,17 @@ const server = http.createServer((req, res) => {
     req.on('data', chunk => { body += chunk; });
     req.on('end', () => {
       try {
-        const { licenseKey, adminPin, licensedTo } = JSON.parse(body || '{}');
-        if (adminPin !== '1234') {
-          res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8' });
-          return res.end(JSON.stringify({ ok: false, error: 'رمز المدير (PIN) غير صحيح!' }));
+        const { licenseKey, adminSecret, licensedTo } = JSON.parse(body || '{}');
+        if (!verifyServerSecret(adminSecret, 'ARZAQ_ADMIN_SECRET')) {
+          res.writeHead(process.env.ARZAQ_ADMIN_SECRET ? 401 : 503, {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': 'no-store'
+          });
+          return res.end(JSON.stringify({
+            ok: false,
+            error: process.env.ARZAQ_ADMIN_SECRET ? 'UNAUTHORIZED' : 'ADMIN_SECRET_NOT_CONFIGURED',
+            message: 'يلزم إعداد سر الإدارة على السيرفر وإرساله بشكل آمن.'
+          }));
         }
         if (!verifyLicense(currentMachineId, licenseKey)) {
           res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -565,7 +582,25 @@ const server = http.createServer((req, res) => {
           return res.end(JSON.stringify({ ok: false, error: 'هذا المتجر موقوف مؤقتاً من قبل الإدارة.' }));
         }
 
-        if (tenant.pin && tenant.pin !== String(pin).trim()) {
+        const configuredPin = tenant.storeCode === 'main'
+          ? (process.env.ARZAQ_MAIN_STORE_PIN || '')
+          : String(tenant.pin || '');
+        const suppliedPin = String(pin || '').trim();
+        if (!configuredPin) {
+          res.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+          return res.end(JSON.stringify({
+            ok: false,
+            error: 'TENANT_PIN_NOT_CONFIGURED',
+            message: tenant.storeCode === 'main'
+              ? 'يجب ضبط ARZAQ_MAIN_STORE_PIN في إعدادات السيرفر قبل تسجيل الدخول للمتجر الرئيسي.'
+              : 'لا يوجد رمز دخول مضبوط لهذا المتجر. تواصل مع الإدارة.'
+          }));
+        }
+        const expectedPin = Buffer.from(configuredPin);
+        const actualPin = Buffer.from(suppliedPin);
+        const pinMatches = expectedPin.length === actualPin.length &&
+          crypto.timingSafeEqual(expectedPin, actualPin);
+        if (!pinMatches) {
           res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
           return res.end(JSON.stringify({ ok: false, error: 'رمز المرور PIN غير صحيح لهذا المتجر!' }));
         }
@@ -672,13 +707,16 @@ const server = http.createServer((req, res) => {
   if (reqUrl === '/api/tenants/list') {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Admin-Pin');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Admin-Secret');
     if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
 
-    const pin = req.headers['x-admin-pin'] || (new URL(req.url, 'http://localhost')).searchParams.get('pin');
-    if (pin !== '1234') {
-      res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8' });
-      return res.end(JSON.stringify({ ok: false, error: 'رمز المدير PIN غير مصرح به!' }));
+    const adminSecret = req.headers['x-admin-secret'] || '';
+    if (!verifyServerSecret(adminSecret, 'ARZAQ_ADMIN_SECRET')) {
+      res.writeHead(process.env.ARZAQ_ADMIN_SECRET ? 401 : 503, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store'
+      });
+      return res.end(JSON.stringify({ ok: false, error: 'ADMIN_UNAUTHORIZED_OR_NOT_CONFIGURED' }));
     }
 
     const reg = getTenantsRegistry();
@@ -722,10 +760,13 @@ const server = http.createServer((req, res) => {
     req.on('data', chunk => { body += chunk; });
     req.on('end', () => {
       try {
-        const { storeCode, adminPin } = JSON.parse(body || '{}');
-        if (adminPin !== '1234') {
-          res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8' });
-          return res.end(JSON.stringify({ ok: false, error: 'رمز المدير غير مصرح به!' }));
+        const { storeCode, adminSecret } = JSON.parse(body || '{}');
+        if (!verifyServerSecret(adminSecret, 'ARZAQ_ADMIN_SECRET')) {
+          res.writeHead(process.env.ARZAQ_ADMIN_SECRET ? 401 : 503, {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': 'no-store'
+          });
+          return res.end(JSON.stringify({ ok: false, error: 'ADMIN_UNAUTHORIZED_OR_NOT_CONFIGURED' }));
         }
         const reg = getTenantsRegistry();
         const t = reg.tenants.find(x => x.storeCode === storeCode);
