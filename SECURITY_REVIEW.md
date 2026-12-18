@@ -49,3 +49,13 @@ Working branch: `fix/security-data-protection`
 - Configure ARZAQ_SESSION_SECRET (at least 32 characters, preferably generated from 48 random bytes) in the server host before using the tenant login/API.
 
 - The tenant database API now requires ETag/If-Match for writes and rejects stale updates with HTTP 409; missing revision tokens receive HTTP 428.
+
+
+## Main app cloud-sync integration
+
+- The primary `index.html` now exposes a cloud-login panel backed by `/api/tenants/login` and `/api/data`.
+- Before changing the active tenant or replacing any state, the panel displays local and server summaries (inventory, sales, purchases, and cash drawer) and requires an explicit choice.
+- Local snapshots are tenant-scoped in browser storage. The legacy main-store storage key remains unchanged; non-main stores use separate keys.
+- Downloading the server snapshot first creates a timestamped local backup. Cancel leaves the active dataset unchanged.
+- A saved session is resumed only when the local and server JSON snapshots match exactly. If they differ, automatic cloud upload stays disabled.
+- On HTTP 409/428, automatic upload is stopped. The operator must sign in again, review both snapshots, and choose which complete snapshot to keep. This is not an automatic field-level merge.
