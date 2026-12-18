@@ -2420,6 +2420,7 @@
     // Replace the legacy Firebase popup with the authenticated tenant sync panel.
     window.openSyncInfoOrLink = openCloudSyncPanel;
     window.linkExternalDbFile = openCloudSyncPanel;
+    window.persistStateExternal = function () { /* Legacy Firebase sync intentionally disabled. */ };
     async function startCloudLogin() {
       const code = (document.getElementById('cloud-store-code').value || '').trim().toLowerCase();
       const pin = document.getElementById('cloud-store-pin').value || '';
