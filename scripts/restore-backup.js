@@ -86,13 +86,22 @@ function run(argv = process.argv.slice(2)) {
   if (!backupStat.isFile() || backupStat.isSymbolicLink()) throw new Error('Backup must be a regular file.');
   const backupReal = fs.realpathSync(paths.backupPath);
   const backupDirReal = fs.realpathSync(paths.backupDir);
-  if (path.dirname(backupReal) !== backupDirReal) throw new Error('Backup resolves outside the selected store backup folder.');
+  const backupRootReal = fs.realpathSync(BACKUPS_DIR);
+  const relativeBackupDir = path.relative(backupRootReal, backupDirReal);
+  if (relativeBackupDir !== paths.code || path.dirname(backupReal) !== backupDirReal) {
+    throw new Error('Backup resolves outside the selected store backup folder.');
+  }
+
+  const currentStat = fs.lstatSync(paths.databasePath);
+  if (!currentStat.isFile() || currentStat.isSymbolicLink()) {
+    throw new Error('Current database must be a regular file; refusing to follow links.');
+  }
 
   const backupBytes = fs.readFileSync(paths.backupPath);
   if (backupBytes.length === 0 || backupBytes.length > 100 * 1024 * 1024) {
     throw new Error('Backup size is invalid (empty or larger than 100 MB).');
   }
-  const parsedBackup = validateDatabase(JSON.parse(backupBytes.toString('utf8')));
+  validateDatabase(JSON.parse(backupBytes.toString('utf8')));
   const currentBytes = fs.readFileSync(paths.databasePath);
   validateDatabase(JSON.parse(currentBytes.toString('utf8')));
 
