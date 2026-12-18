@@ -37,7 +37,7 @@ function safeStoreCode(value) {
 function resolvePaths(storeCode, backupName) {
   const code = safeStoreCode(storeCode);
   if (typeof backupName !== 'string' || backupName !== path.basename(backupName) ||
-      !/^\d{4}-\d{2}-\d{2}T[0-9-]+-\d+\.json$/.test(backupName)) {
+      !/^(?:pre-restore-)?\d{4}-\d{2}-\d{2}T[0-9Z-]+-\d+\.json$/.test(backupName)) {
     throw new Error('Invalid backup filename. Select an exact filename from the store backup folder.');
   }
   const databasePath = code === 'main' || code === 'default'
