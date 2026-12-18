@@ -24,3 +24,5 @@ jobs:
         run: node --check sw.js
       - name: Parse main app inline scripts
         run: node scripts/check-inline-scripts.js
+      - name: Run isolated API integration tests
+        run: node scripts/test-api.js

@@ -2364,7 +2364,7 @@
           <div class="rounded-xl bg-slate-950 border border-slate-700 p-3"><div class="text-emerald-300 font-black text-xs mb-1">بيانات هذا الجهاز</div><div id="cloud-local-summary" class="text-slate-300 text-xs leading-6">لم يتم الفحص بعد</div></div>
           <div class="rounded-xl bg-slate-950 border border-slate-700 p-3"><div class="text-sky-300 font-black text-xs mb-1">بيانات السيرفر</div><div id="cloud-server-summary" class="text-slate-300 text-xs leading-6">لم يتم الفحص بعد</div></div>
         </div>
-        <button type="button" onclick="chooseLocalForCloud()" class="w-full rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white font-black p-3 mb-2">اعتماد بيانات هذا الجهاز ورفعها للسيرفر</button>
+        <button type="button" id="cloud-use-local-button" onclick="chooseLocalForCloud()" class="w-full rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white font-black p-3 mb-2">اعتماد بيانات هذا الجهاز ورفعها للسيرفر</button>
         <button type="button" onclick="chooseServerForLocal()" class="w-full rounded-xl bg-sky-700 hover:bg-sky-600 text-white font-black p-3 mb-2">تحميل نسخة السيرفر إلى هذا الجهاز</button>
         <button type="button" onclick="cancelCloudChoice()" class="w-full rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold p-3">ليس الآن</button>
       </div>
@@ -2452,13 +2452,27 @@
         cloudPendingServerData = await dataResponse.json();
         if (!cloudPendingServerData || !Array.isArray(cloudPendingServerData.inventory)) throw new Error('نسخة السيرفر غير مكتملة؛ لم نغيّر بيانات الجهاز.');
         const targetLocalRaw = localStorage.getItem(getMainAppStorageKeyFor(cloudPendingTenantCode));
-        cloudPendingLocalData = targetLocalRaw
-          ? JSON.parse(targetLocalRaw)
-          : JSON.parse(JSON.stringify(state));
-        if (!cloudPendingLocalData || !Array.isArray(cloudPendingLocalData.inventory)) {
+        cloudPendingLocalData = null;
+        if (targetLocalRaw) {
+          try {
+            const parsedLocal = JSON.parse(targetLocalRaw);
+            if (parsedLocal && Array.isArray(parsedLocal.inventory)) cloudPendingLocalData = parsedLocal;
+          } catch (e) {
+            cloudPendingLocalData = null;
+          }
+        } else if (cloudPendingTenantCode === activeCloudTenantCode && state && Array.isArray(state.inventory)) {
+          // The in-memory state may be used only for the tenant already active on this device.
           cloudPendingLocalData = JSON.parse(JSON.stringify(state));
         }
-        document.getElementById('cloud-local-summary').textContent = describeCloudSnapshot(cloudPendingLocalData);
+        document.getElementById('cloud-local-summary').textContent = cloudPendingLocalData
+          ? describeCloudSnapshot(cloudPendingLocalData)
+          : 'لا توجد نسخة محلية محفوظة لهذا المتجر على هذا الجهاز. لن نستخدم بيانات متجر آخر.';
+        const localChoiceButton = document.getElementById('cloud-use-local-button');
+        if (localChoiceButton) {
+          localChoiceButton.disabled = !cloudPendingLocalData;
+          localChoiceButton.classList.toggle('opacity-40', !cloudPendingLocalData);
+          localChoiceButton.classList.toggle('cursor-not-allowed', !cloudPendingLocalData);
+        }
         document.getElementById('cloud-server-summary').textContent = describeCloudSnapshot(cloudPendingServerData);
         document.getElementById('cloud-login-area').classList.add('hidden');
         document.getElementById('cloud-choice-area').classList.remove('hidden');
@@ -2471,22 +2485,24 @@
       }
     }
     async function chooseLocalForCloud() {
-      if (!cloudPendingLocalData || !cloudSessionToken || !cloudServerEtag) return setCloudSyncStatus('لا توجد نسخة محلية أو مراجعة سيرفر مؤكدة. أعد تسجيل الدخول.', true);
+      if (!cloudPendingLocalData || !cloudSessionToken || !cloudServerEtag) return setCloudSyncStatus('لا توجد نسخة محلية محفوظة لهذا المتجر أو لا توجد مراجعة سيرفر مؤكدة. لم يتم تغيير أي بيانات.', true);
       try {
-        activeCloudTenantCode = cloudPendingTenantCode;
-        localStorage.setItem('ARZAQ_ACTIVE_TENANT_CODE', activeCloudTenantCode);
-        cloudSessionToken = localStorage.getItem('ARZAQ_SESSION_TOKEN_' + activeCloudTenantCode) || cloudSessionToken;
-        const tenantKey = getMainAppStorageKeyFor(activeCloudTenantCode);
-        localStorage.setItem(tenantKey, JSON.stringify(cloudPendingLocalData));
+        const targetTenantCode = cloudPendingTenantCode;
+        const targetSessionToken = localStorage.getItem('ARZAQ_SESSION_TOKEN_' + targetTenantCode) || cloudSessionToken;
         const response = await fetch('/api/data', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + cloudSessionToken, 'X-Tenant-Id': activeCloudTenantCode, 'If-Match': cloudServerEtag },
+          headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + targetSessionToken, 'X-Tenant-Id': targetTenantCode, 'If-Match': cloudServerEtag },
           cache: 'no-store', body: JSON.stringify(cloudPendingLocalData)
         });
         const result = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(result.message || result.error || 'لم يتم رفع البيانات.');
         cloudServerEtag = response.headers.get('ETag') || cloudServerEtag;
-        state = cloudPendingLocalData;
+        // Switch the active tenant only after the server confirms the upload.
+        localStorage.setItem(getMainAppStorageKeyFor(targetTenantCode), JSON.stringify(cloudPendingLocalData));
+        localStorage.setItem('ARZAQ_ACTIVE_TENANT_CODE', targetTenantCode);
+        activeCloudTenantCode = targetTenantCode;
+        cloudSessionToken = targetSessionToken;
+        state = JSON.parse(JSON.stringify(cloudPendingLocalData));
         cloudSyncReady = true;
         saveState();
         updateCloudSyncButton();
@@ -2501,18 +2517,25 @@
     function chooseServerForLocal() {
       if (!cloudPendingServerData) return setCloudSyncStatus('لا توجد نسخة سيرفر جاهزة للتحميل.', true);
       try {
-        activeCloudTenantCode = cloudPendingTenantCode;
-        localStorage.setItem('ARZAQ_ACTIVE_TENANT_CODE', activeCloudTenantCode);
-        cloudSessionToken = localStorage.getItem('ARZAQ_SESSION_TOKEN_' + activeCloudTenantCode) || cloudSessionToken;
-        const backupKey = 'ARZAQ_LOCAL_BACKUP_' + activeCloudTenantCode + '_' + Date.now();
-        localStorage.setItem(backupKey, JSON.stringify(cloudPendingLocalData || state));
-        state = JSON.parse(JSON.stringify(cloudPendingServerData));
-        localStorage.setItem(getMainAppStorageKey(), JSON.stringify(state));
+        const targetTenantCode = cloudPendingTenantCode;
+        const targetSessionToken = localStorage.getItem('ARZAQ_SESSION_TOKEN_' + targetTenantCode) || cloudSessionToken;
+        const backupKey = cloudPendingLocalData
+          ? 'ARZAQ_LOCAL_BACKUP_' + targetTenantCode + '_' + Date.now()
+          : '';
+        if (backupKey) localStorage.setItem(backupKey, JSON.stringify(cloudPendingLocalData));
+        const serverSnapshot = JSON.parse(JSON.stringify(cloudPendingServerData));
+        localStorage.setItem(getMainAppStorageKeyFor(targetTenantCode), JSON.stringify(serverSnapshot));
+        localStorage.setItem('ARZAQ_ACTIVE_TENANT_CODE', targetTenantCode);
+        activeCloudTenantCode = targetTenantCode;
+        cloudSessionToken = targetSessionToken;
+        state = serverSnapshot;
         cloudSyncReady = true;
         updateCloudSyncButton();
         renderAll();
         saveState();
-        setCloudSyncStatus('تم تحميل نسخة السيرفر مع الاحتفاظ بنسخة احتياطية محلية: ' + backupKey);
+        setCloudSyncStatus(backupKey
+          ? 'تم تحميل نسخة السيرفر مع الاحتفاظ بنسخة احتياطية محلية: ' + backupKey
+          : 'تم تحميل نسخة السيرفر. لم توجد نسخة محلية سابقة لهذا المتجر.');
         cloudPendingServerData = null; cloudPendingLocalData = null;
         document.getElementById('cloud-choice-area').classList.add('hidden');
         setTimeout(closeCloudSyncPanel, 1800);
