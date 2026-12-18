@@ -754,7 +754,7 @@ const server = http.createServer((req, res) => {
   if (reqUrl === '/api/data') {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Tenant-Id, x-store-code');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Tenant-Id, x-store-code');
 
     if (req.method === 'OPTIONS') {
       res.writeHead(204);
