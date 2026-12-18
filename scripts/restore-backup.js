@@ -21,7 +21,7 @@ function parseArgs(argv) {
     if (token === '--apply') args.apply = true;
     else if (token.startsWith('--store=')) args.store = token.slice(8);
     else if (token.startsWith('--backup=')) args.backup = token.slice(9);
-    else if (token.startsWith('--confirm=')) args.confirm = token.slice(9);
+    else if (token.startsWith('--confirm=')) args.confirm = token.slice(10);
     else throw new Error('Unknown argument: ' + token);
   }
   return args;
