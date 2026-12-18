@@ -24,5 +24,9 @@ jobs:
         run: node --check sw.js
       - name: Parse main app inline scripts
         run: node scripts/check-inline-scripts.js
+      - name: Check offline restore utility syntax
+        run: node --check scripts/restore-backup.js
       - name: Run isolated API integration tests
         run: node scripts/test-api.js
+      - name: Run isolated backup restore tests
+        run: node scripts/test-restore.js
