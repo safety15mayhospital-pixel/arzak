@@ -11,7 +11,7 @@ Working branch: `fix/security-data-protection`
 ## Critical issues still requiring implementation
 
 - **Tenant authentication:** /api/tenants/login now issues a 12-hour HMAC-signed bearer session when ARZAQ_SESSION_SECRET is configured. /api/data validates the session and enforces tenant matching. db-core.js has session-aware API helpers; however, the current index.html does not load db-core.js, so its login UI is not yet integrated.
-- **Tenant admin endpoints:** `/api/tenants/list` and `/api/tenants/toggle-status` still use the legacy hard-coded administrator PIN and must be migrated to server-side credentials/sessions.
+- **Tenant admin endpoints:** `/api/tenants/list`, `/api/tenants/toggle-status`, and `/api/license/activate` now require the server-side `ARZAQ_ADMIN_SECRET`; license generation uses the separate `ARZAQ_LICENSE_ADMIN_SECRET`. The main store login requires `ARZAQ_MAIN_STORE_PIN`. Existing deployments must configure these values before using the protected endpoints.
 - **Registration abuse:** `/api/tenants/register` is public and has no rate limit or abuse protection.
 - **Firebase isolation:** storage.js previously used the single Firestore document erp_stores/main for all browser clients. Its automatic reads/writes are now paused; local browser storage remains enabled. Firebase Authentication and per-tenant Firestore Security Rules are still required before cloud sync can resume.
 - **Sync conflict/data loss:** the authenticated /api/data path now uses ETag/If-Match optimistic concurrency. Stale writes return HTTP 409 and are not accepted. The client emits arzaq-sync-conflict; a user-facing conflict-resolution screen and append-only transaction records are still needed.
@@ -47,3 +47,5 @@ Working branch: `fix/security-data-protection`
 - The db-core.js client stores the session token and server ETag per tenant and emits an arzaq-sync-conflict event for UI handling.
 - The main index.html app still uses its own state store and does not load db-core.js. Integration of a login screen and a safe local-vs-server conflict recovery flow remains outstanding.
 - Configure ARZAQ_SESSION_SECRET (at least 32 characters, preferably generated from 48 random bytes) in the server host before using the tenant login/API.
+
+- The tenant database API now requires ETag/If-Match for writes and rejects stale updates with HTTP 409; missing revision tokens receive HTTP 428.
