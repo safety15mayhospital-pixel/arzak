@@ -2370,7 +2370,10 @@
 
   <script>
     const STORAGE_KEY = 'arzaq_goods_dark_v5';
-    let activeCloudTenantCode = 'main';
+    let activeCloudTenantCode = (function() {
+      try { return localStorage.getItem('ARZAQ_ACTIVE_TENANT_CODE') || 'main'; } catch (e) { return 'main'; }
+    })();
+    let cloudPendingTenantCode = '';
     let cloudSessionToken = '';
     let cloudServerEtag = '';
     let cloudSyncReady = false;
@@ -2416,12 +2419,12 @@
         });
         const loginResult = await loginResponse.json().catch(() => ({}));
         if (!loginResponse.ok || !loginResult.ok || !loginResult.token) throw new Error(loginResult.message || loginResult.error || 'تعذر تسجيل الدخول.');
+        cloudPendingTenantCode = loginResult.storeCode;
         cloudSessionToken = loginResult.token;
-        activeCloudTenantCode = loginResult.storeCode;
-        localStorage.setItem('ARZAQ_SESSION_TOKEN_' + activeCloudTenantCode, cloudSessionToken);
+        localStorage.setItem('ARZAQ_SESSION_TOKEN_' + cloudPendingTenantCode, cloudSessionToken);
         const dataResponse = await fetch('/api/data', {
           method: 'GET',
-          headers: { 'Authorization': 'Bearer ' + cloudSessionToken, 'X-Tenant-Id': activeCloudTenantCode },
+          headers: { 'Authorization': 'Bearer ' + cloudSessionToken, 'X-Tenant-Id': cloudPendingTenantCode },
           cache: 'no-store'
         });
         if (!dataResponse.ok) {
@@ -2445,6 +2448,9 @@
     async function chooseLocalForCloud() {
       if (!cloudPendingLocalData || !cloudSessionToken || !cloudServerEtag) return setCloudSyncStatus('لا توجد نسخة محلية أو مراجعة سيرفر مؤكدة. أعد تسجيل الدخول.', true);
       try {
+        activeCloudTenantCode = cloudPendingTenantCode;
+        localStorage.setItem('ARZAQ_ACTIVE_TENANT_CODE', activeCloudTenantCode);
+        cloudSessionToken = localStorage.getItem('ARZAQ_SESSION_TOKEN_' + activeCloudTenantCode) || cloudSessionToken;
         const tenantKey = getMainAppStorageKeyFor(activeCloudTenantCode);
         localStorage.setItem(tenantKey, JSON.stringify(cloudPendingLocalData));
         const response = await fetch('/api/data', {
@@ -2470,6 +2476,9 @@
     function chooseServerForLocal() {
       if (!cloudPendingServerData) return setCloudSyncStatus('لا توجد نسخة سيرفر جاهزة للتحميل.', true);
       try {
+        activeCloudTenantCode = cloudPendingTenantCode;
+        localStorage.setItem('ARZAQ_ACTIVE_TENANT_CODE', activeCloudTenantCode);
+        cloudSessionToken = localStorage.getItem('ARZAQ_SESSION_TOKEN_' + activeCloudTenantCode) || cloudSessionToken;
         const backupKey = 'ARZAQ_LOCAL_BACKUP_' + activeCloudTenantCode + '_' + Date.now();
         localStorage.setItem(backupKey, JSON.stringify(cloudPendingLocalData || state));
         state = JSON.parse(JSON.stringify(cloudPendingServerData));
@@ -2487,7 +2496,7 @@
       }
     }
     function cancelCloudChoice() {
-      cloudSyncReady = false; cloudPendingServerData = null; cloudPendingLocalData = null;
+      cloudSyncReady = false; cloudPendingServerData = null; cloudPendingLocalData = null; cloudPendingTenantCode = '';
       setCloudSyncStatus('تم إلغاء الربط. بيانات الجهاز لم تتغير.');
       document.getElementById('cloud-choice-area').classList.add('hidden');
       document.getElementById('cloud-login-area').classList.remove('hidden');
@@ -2517,6 +2526,33 @@
       if (!cloudSyncReady) return;
       clearTimeout(window._arzaqMainCloudSaveTimer);
       window._arzaqMainCloudSaveTimer = setTimeout(pushMainAppStateToServer, 700);
+    }
+    async function resumeCloudSessionSafely() {
+      if (!activeCloudTenantCode || activeCloudTenantCode === 'main' && !localStorage.getItem('ARZAQ_ACTIVE_TENANT_CODE')) return;
+      try {
+        cloudSessionToken = localStorage.getItem('ARZAQ_SESSION_TOKEN_' + activeCloudTenantCode) || '';
+        if (!cloudSessionToken) return;
+        const response = await fetch('/api/data', {
+          headers: { 'Authorization': 'Bearer ' + cloudSessionToken, 'X-Tenant-Id': activeCloudTenantCode },
+          cache: 'no-store'
+        });
+        if (!response.ok) return;
+        const remote = await response.json();
+        if (!remote || !Array.isArray(remote.inventory)) return;
+        cloudServerEtag = response.headers.get('ETag') || '';
+        const localText = JSON.stringify(state);
+        const remoteText = JSON.stringify(remote);
+        if (localText === remoteText) {
+          cloudSyncReady = true;
+          updateCloudSyncButton();
+          setCloudSyncStatus('تم استعادة جلسة المزامنة بأمان.');
+        } else {
+          cloudSyncReady = false;
+          setCloudSyncStatus('توجد اختلافات بين بيانات هذا الجهاز والسيرفر. لم نغيّر أي نسخة؛ افتح ربط المزامنة واختر النسخة المناسبة.', true);
+        }
+      } catch (e) {
+        cloudSyncReady = false;
+      }
     }
 
 
@@ -3140,7 +3176,7 @@
 
     function loadState() {
       try {
-        const raw = localStorage.getItem(STORAGE_KEY);
+        const raw = localStorage.getItem(getMainAppStorageKey());
         if (raw) {
           const parsed = JSON.parse(raw);
           const isOldDemoOnly = parsed && Array.isArray(parsed.purchases) && parsed.purchases.length === 0 && Array.isArray(parsed.sales) && parsed.sales.length === 0 && parsed.inventory?.[0]?.name === 'شراب كرتونة احمد';
@@ -9907,6 +9943,8 @@ ${JSON.stringify(ctx)}
 <script>
   (function() {
     function startRealtimeSync() {
+      if (typeof resumeCloudSessionSafely === 'function') resumeCloudSessionSafely();
+
       if (typeof window.initExternalStorage === 'function') {
         window.initExternalStorage();
       }
