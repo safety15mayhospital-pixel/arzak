@@ -54,6 +54,29 @@ try {
   });
   assert.notEqual(badCode.status, 0);
 
+  // A store-specific backup folder must not be a symlink to another tenant's folder.
+  const shop2Db = path.join(data, 'tenants', 'shop2.json');
+  fs.mkdirSync(path.dirname(shop2Db), { recursive: true });
+  fs.writeFileSync(shop2Db, JSON.stringify(current));
+  fs.symlinkSync(backupDir, path.join(data, 'backups', 'shop2'), 'dir');
+  const crossTenant = spawnSync(process.execPath, [scriptPath, '--store=shop2', '--backup=' + backupName], {
+    encoding: 'utf8', env: { ...process.env, ARZAQ_DATA_ROOT: tempRoot }
+  });
+  assert.notEqual(crossTenant.status, 0);
+  assert.deepEqual(JSON.parse(fs.readFileSync(shop2Db, 'utf8')), current);
+
+  // A database symlink must not be followed or used as a restore target.
+  const shop3Db = path.join(data, 'tenants', 'shop3.json');
+  const shop3BackupDir = path.join(data, 'backups', 'shop3');
+  fs.mkdirSync(shop3BackupDir, { recursive: true });
+  fs.copyFileSync(backupPath, path.join(shop3BackupDir, backupName));
+  fs.symlinkSync(dbPath, shop3Db);
+  const linkedDatabase = spawnSync(process.execPath, [scriptPath, '--store=shop3', '--backup=' + backupName], {
+    encoding: 'utf8', env: { ...process.env, ARZAQ_DATA_ROOT: tempRoot }
+  });
+  assert.notEqual(linkedDatabase.status, 0);
+  assert.deepEqual(JSON.parse(fs.readFileSync(dbPath, 'utf8')), previous);
+
   process.stdout.write('ARZAK offline restore checks passed.\n');
 } finally {
   fs.rmSync(tempRoot, { recursive: true, force: true });
