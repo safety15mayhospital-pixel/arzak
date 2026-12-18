@@ -1,0 +1,538 @@
+{
+  "storeName": "محل الأرزاق بالله",
+  "storePhone": "01141115263",
+  "storeAddress": "بيت الري الفهميه طاميه فيوم  بجوار صيدلية د احمد ثابت",
+  "commercialReg": "",
+  "taxCard": "4751",
+  "invoiceFooter": "",
+  "cashDrawer": 42434,
+  "bankTransfers": 0,
+  "ownerPocket": 0,
+  "partnerOpeningBalance": 50000,
+  "ownerOpeningBalance": 0,
+  "tailorWithdrawn": 0,
+  "inventory": [
+    {
+      "id": "itm-1796980087930-0",
+      "code": "CL-01",
+      "name": "عثمان حمالة M",
+      "owner": "الشريك",
+      "cost": 56,
+      "sell": 76,
+      "minSell": 59,
+      "openingStock": 0,
+      "stock": 6,
+      "min": 2
+    },
+    {
+      "id": "itm-1796980088283-1",
+      "code": "CL-02",
+      "name": "عثمان حمالة L",
+      "owner": "الشريك",
+      "cost": 58,
+      "sell": 79,
+      "minSell": 61,
+      "openingStock": 0,
+      "stock": 6,
+      "min": 2
+    },
+    {
+      "id": "itm-1796980088284-2",
+      "code": "CL-03",
+      "name": "عثمان حمالة XL",
+      "owner": "الشريك",
+      "cost": 60,
+      "sell": 81,
+      "minSell": 63,
+      "openingStock": 0,
+      "stock": 6,
+      "min": 2
+    },
+    {
+      "id": "itm-1796980088285-3",
+      "code": "CL-04",
+      "name": "عثمان حمالة  xxL",
+      "owner": "الشريك",
+      "cost": 62,
+      "sell": 84,
+      "minSell": 66,
+      "openingStock": 0,
+      "stock": 6,
+      "min": 2
+    },
+    {
+      "id": "itm-1796980088285-4",
+      "code": "CL-05",
+      "name": "عثمان حمالة XXXL",
+      "owner": "الشريك",
+      "cost": 64,
+      "sell": 87,
+      "minSell": 68,
+      "openingStock": 0,
+      "stock": 6,
+      "min": 2
+    },
+    {
+      "id": "itm-1796980088286-5",
+      "code": "CL-06",
+      "name": "شورت عثمان M",
+      "owner": "الشريك",
+      "cost": 60,
+      "sell": 81,
+      "minSell": 63,
+      "openingStock": 0,
+      "stock": 6,
+      "min": 2
+    },
+    {
+      "id": "itm-1796980088286-6",
+      "code": "CL-07",
+      "name": "شورت عثمان L",
+      "owner": "الشريك",
+      "cost": 63,
+      "sell": 86,
+      "minSell": 67,
+      "openingStock": 0,
+      "stock": 6,
+      "min": 2
+    },
+    {
+      "id": "itm-1796980088287-7",
+      "code": "CL-08",
+      "name": "شورت عثمان XL",
+      "owner": "الشريك",
+      "cost": 65,
+      "sell": 88,
+      "minSell": 69,
+      "openingStock": 0,
+      "stock": 6,
+      "min": 2
+    },
+    {
+      "id": "itm-1796980088288-8",
+      "code": "CL-09",
+      "name": "شورت عثمان XXL",
+      "owner": "الشريك",
+      "cost": 68,
+      "sell": 92,
+      "minSell": 72,
+      "openingStock": 0,
+      "stock": 6,
+      "min": 2
+    },
+    {
+      "id": "itm-1796980088288-9",
+      "code": "CL-10",
+      "name": "شورت عثمان XXXL",
+      "owner": "الشريك",
+      "cost": 70,
+      "sell": 95,
+      "minSell": 74,
+      "openingStock": 0,
+      "stock": 6,
+      "min": 2
+    },
+    {
+      "id": "itm-1796980088289-10",
+      "code": "CL-11",
+      "name": "طقم فجر الوان M",
+      "owner": "الشريك",
+      "cost": 115,
+      "sell": 156,
+      "minSell": 121,
+      "openingStock": 0,
+      "stock": 6,
+      "min": 2
+    },
+    {
+      "id": "itm-1796980088290-11",
+      "code": "CL-12",
+      "name": "طقم فجر الوان L",
+      "owner": "الشريك",
+      "cost": 120,
+      "sell": 162,
+      "minSell": 126,
+      "openingStock": 0,
+      "stock": 6,
+      "min": 2
+    },
+    {
+      "id": "itm-1796980088290-12",
+      "code": "CL-13",
+      "name": "طقم فجر الوان XL",
+      "owner": "الشريك",
+      "cost": 125,
+      "sell": 169,
+      "minSell": 132,
+      "openingStock": 0,
+      "stock": 6,
+      "min": 2
+    },
+    {
+      "id": "itm-1796980088291-13",
+      "code": "CL-14",
+      "name": "طقم فجر الوان XXL",
+      "owner": "الشريك",
+      "cost": 135,
+      "sell": 183,
+      "minSell": 142,
+      "openingStock": 0,
+      "stock": 6,
+      "min": 2
+    },
+    {
+      "id": "itm-1796980088291-14",
+      "code": "CL-15",
+      "name": "طقم فجر الوان XXXL",
+      "owner": "الشريك",
+      "cost": 140,
+      "sell": 189,
+      "minSell": 147,
+      "openingStock": 0,
+      "stock": 6,
+      "min": 2
+    }
+  ],
+  "sales": [],
+  "purchases": [
+    {
+      "id": "PUR-101",
+      "paperNo": "",
+      "date": "2026-10-10",
+      "supplier": "الحسن والحسين",
+      "itemId": "itm-1796980087930-0",
+      "itemName": "عثمان حمالة M (6)، عثمان حمالة L (6)، عثمان حمالة XL (6)، عثمان حمالة  xxL (6)، عثمان حمالة XXXL (6)، شورت عثمان M (6)، شورت عثمان L (6)، شورت عثمان XL (6)، شورت عثمان XXL (6)، شورت عثمان XXXL (6)، طقم فجر الوان M (6)، طقم فجر الوان L (6)، طقم فجر الوان XL (6)، طقم فجر الوان XXL (6)، طقم فجر الوان XXXL (6)",
+      "qty": 90,
+      "cost": 84.07,
+      "total": 7566.0,
+      "paid": 7566.0,
+      "purchaseKind": "goods",
+      "items": [
+        {
+          "itemId": "itm-1796980087930-0",
+          "itemName": "عثمان حمالة M",
+          "qty": 6,
+          "cost": 56,
+          "total": 336
+        },
+        {
+          "itemId": "itm-1796980088283-1",
+          "itemName": "عثمان حمالة L",
+          "qty": 6,
+          "cost": 58,
+          "total": 348
+        },
+        {
+          "itemId": "itm-1796980088284-2",
+          "itemName": "عثمان حمالة XL",
+          "qty": 6,
+          "cost": 60,
+          "total": 360
+        },
+        {
+          "itemId": "itm-1796980088285-3",
+          "itemName": "عثمان حمالة  xxL",
+          "qty": 6,
+          "cost": 62,
+          "total": 372
+        },
+        {
+          "itemId": "itm-1796980088285-4",
+          "itemName": "عثمان حمالة XXXL",
+          "qty": 6,
+          "cost": 64,
+          "total": 384
+        },
+        {
+          "itemId": "itm-1796980088286-5",
+          "itemName": "شورت عثمان M",
+          "qty": 6,
+          "cost": 60,
+          "total": 360
+        },
+        {
+          "itemId": "itm-1796980088286-6",
+          "itemName": "شورت عثمان L",
+          "qty": 6,
+          "cost": 63,
+          "total": 378
+        },
+        {
+          "itemId": "itm-1796980088287-7",
+          "itemName": "شورت عثمان XL",
+          "qty": 6,
+          "cost": 65,
+          "total": 390
+        },
+        {
+          "itemId": "itm-1796980088288-8",
+          "itemName": "شورت عثمان XXL",
+          "qty": 6,
+          "cost": 68,
+          "total": 408
+        },
+        {
+          "itemId": "itm-1796980088288-9",
+          "itemName": "شورت عثمان XXXL",
+          "qty": 6,
+          "cost": 70,
+          "total": 420
+        },
+        {
+          "itemId": "itm-1796980088289-10",
+          "itemName": "طقم فجر الوان M",
+          "qty": 6,
+          "cost": 115,
+          "total": 690
+        },
+        {
+          "itemId": "itm-1796980088290-11",
+          "itemName": "طقم فجر الوان L",
+          "qty": 6,
+          "cost": 120,
+          "total": 720
+        },
+        {
+          "itemId": "itm-1796980088290-12",
+          "itemName": "طقم فجر الوان XL",
+          "qty": 6,
+          "cost": 125,
+          "total": 750
+        },
+        {
+          "itemId": "itm-1796980088291-13",
+          "itemName": "طقم فجر الوان XXL",
+          "qty": 6,
+          "cost": 135,
+          "total": 810
+        },
+        {
+          "itemId": "itm-1796980088291-14",
+          "itemName": "طقم فجر الوان XXXL",
+          "qty": 6,
+          "cost": 140,
+          "total": 840
+        }
+      ]
+    }
+  ],
+  "expenses": [],
+  "dailyRevenues": [],
+  "partnerWithdrawals": [],
+  "dailyClosings": [],
+  "tailorDeductions": [],
+  "clients": [],
+  "activityLogs": [
+    {
+      "id": "ACT-1796980088291-258",
+      "date": "2026-12-11",
+      "time": "١١:٠٨ ص",
+      "type": "مشتريات",
+      "title": "شراء 6 (طقم فجر الوان XXXL) من الحسن والحسين",
+      "amount": 840,
+      "undone": false,
+      "undoData": {
+        "kind": "purchase",
+        "purId": "PUR-115",
+        "expId": null
+      }
+    },
+    {
+      "id": "ACT-1796980088291-472",
+      "date": "2026-12-11",
+      "time": "١١:٠٨ ص",
+      "type": "مشتريات",
+      "title": "شراء 6 (طقم فجر الوان XXL) من الحسن والحسين",
+      "amount": 810,
+      "undone": false,
+      "undoData": {
+        "kind": "purchase",
+        "purId": "PUR-114",
+        "expId": null
+      }
+    },
+    {
+      "id": "ACT-1796980088290-180",
+      "date": "2026-12-11",
+      "time": "١١:٠٨ ص",
+      "type": "مشتريات",
+      "title": "شراء 6 (طقم فجر الوان XL) من الحسن والحسين",
+      "amount": 750,
+      "undone": false,
+      "undoData": {
+        "kind": "purchase",
+        "purId": "PUR-113",
+        "expId": null
+      }
+    },
+    {
+      "id": "ACT-1796980088290-583",
+      "date": "2026-12-11",
+      "time": "١١:٠٨ ص",
+      "type": "مشتريات",
+      "title": "شراء 6 (طقم فجر الوان L) من الحسن والحسين",
+      "amount": 720,
+      "undone": false,
+      "undoData": {
+        "kind": "purchase",
+        "purId": "PUR-112",
+        "expId": null
+      }
+    },
+    {
+      "id": "ACT-1796980088289-642",
+      "date": "2026-12-11",
+      "time": "١١:٠٨ ص",
+      "type": "مشتريات",
+      "title": "شراء 6 (طقم فجر الوان M) من الحسن والحسين",
+      "amount": 690,
+      "undone": false,
+      "undoData": {
+        "kind": "purchase",
+        "purId": "PUR-111",
+        "expId": null
+      }
+    },
+    {
+      "id": "ACT-1796980088288-329",
+      "date": "2026-12-11",
+      "time": "١١:٠٨ ص",
+      "type": "مشتريات",
+      "title": "شراء 6 (شورت عثمان XXXL) من الحسن والحسين",
+      "amount": 420,
+      "undone": false,
+      "undoData": {
+        "kind": "purchase",
+        "purId": "PUR-110",
+        "expId": null
+      }
+    },
+    {
+      "id": "ACT-1796980088288-901",
+      "date": "2026-12-11",
+      "time": "١١:٠٨ ص",
+      "type": "مشتريات",
+      "title": "شراء 6 (شورت عثمان XXL) من الحسن والحسين",
+      "amount": 408,
+      "undone": false,
+      "undoData": {
+        "kind": "purchase",
+        "purId": "PUR-109",
+        "expId": null
+      }
+    },
+    {
+      "id": "ACT-1796980088287-501",
+      "date": "2026-12-11",
+      "time": "١١:٠٨ ص",
+      "type": "مشتريات",
+      "title": "شراء 6 (شورت عثمان XL) من الحسن والحسين",
+      "amount": 390,
+      "undone": false,
+      "undoData": {
+        "kind": "purchase",
+        "purId": "PUR-108",
+        "expId": null
+      }
+    },
+    {
+      "id": "ACT-1796980088286-628",
+      "date": "2026-12-11",
+      "time": "١١:٠٨ ص",
+      "type": "مشتريات",
+      "title": "شراء 6 (شورت عثمان L) من الحسن والحسين",
+      "amount": 378,
+      "undone": false,
+      "undoData": {
+        "kind": "purchase",
+        "purId": "PUR-107",
+        "expId": null
+      }
+    },
+    {
+      "id": "ACT-1796980088286-963",
+      "date": "2026-12-11",
+      "time": "١١:٠٨ ص",
+      "type": "مشتريات",
+      "title": "شراء 6 (شورت عثمان M) من الحسن والحسين",
+      "amount": 360,
+      "undone": false,
+      "undoData": {
+        "kind": "purchase",
+        "purId": "PUR-106",
+        "expId": null
+      }
+    },
+    {
+      "id": "ACT-1796980088285-535",
+      "date": "2026-12-11",
+      "time": "١١:٠٨ ص",
+      "type": "مشتريات",
+      "title": "شراء 6 (عثمان حمالة XXXL) من الحسن والحسين",
+      "amount": 384,
+      "undone": false,
+      "undoData": {
+        "kind": "purchase",
+        "purId": "PUR-105",
+        "expId": null
+      }
+    },
+    {
+      "id": "ACT-1796980088285-584",
+      "date": "2026-12-11",
+      "time": "١١:٠٨ ص",
+      "type": "مشتريات",
+      "title": "شراء 6 (عثمان حمالة  xxL) من الحسن والحسين",
+      "amount": 372,
+      "undone": false,
+      "undoData": {
+        "kind": "purchase",
+        "purId": "PUR-104",
+        "expId": null
+      }
+    },
+    {
+      "id": "ACT-1796980088284-46",
+      "date": "2026-12-11",
+      "time": "١١:٠٨ ص",
+      "type": "مشتريات",
+      "title": "شراء 6 (عثمان حمالة XL) من الحسن والحسين",
+      "amount": 360,
+      "undone": false,
+      "undoData": {
+        "kind": "purchase",
+        "purId": "PUR-103",
+        "expId": null
+      }
+    },
+    {
+      "id": "ACT-1796980088283-304",
+      "date": "2026-12-11",
+      "time": "١١:٠٨ ص",
+      "type": "مشتريات",
+      "title": "شراء 6 (عثمان حمالة L) من الحسن والحسين",
+      "amount": 348,
+      "undone": false,
+      "undoData": {
+        "kind": "purchase",
+        "purId": "PUR-102",
+        "expId": null
+      }
+    },
+    {
+      "id": "ACT-1796980087937-491",
+      "date": "2026-12-11",
+      "time": "١١:٠٨ ص",
+      "type": "مشتريات",
+      "title": "شراء 6 (عثمان حمالة M) من الحسن والحسين",
+      "amount": 336,
+      "undone": false,
+      "undoData": {
+        "kind": "purchase",
+        "purId": "PUR-101",
+        "expId": null
+      }
+    }
+  ],
+  "cashOpeningBalance": 50000
+}

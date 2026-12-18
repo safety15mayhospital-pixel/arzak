@@ -1,0 +1,16 @@
+{
+  "tenants": [
+    {
+      "id": "main",
+      "storeCode": "main",
+      "storeName": "محل الأرزاق بالله (المتجر الرئيسي)",
+      "ownerName": "الإدارة العامة",
+      "phone": "",
+      "pin": "1234",
+      "createdAt": "2026-12-05T11:04:20.786Z",
+      "status": "ACTIVE",
+      "plan": "master",
+      "notes": "المتجر الأساسي للمالك الأصلي"
+    }
+  ]
+}

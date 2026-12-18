@@ -1,0 +1,849 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>صفحة الفاتورة - محل الأرزاق بالله</title>
+
+  <!-- Tailwind CSS CDN -->
+  <script src="./vendor/tailwindcss.js"></script>
+
+  <!-- Font Awesome 6 Icons -->
+  <link rel="stylesheet" href="./vendor/fontawesome/css/all.min.css">
+
+  <!-- Cairo & Tajawal Fonts -->
+  <link rel="stylesheet" href="./vendor/fonts/fonts.css">
+<style>
+    body {
+      font-family: 'Cairo', 'Tajawal', system-ui, -apple-system, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* أنماط الشاشة والطباعة */
+    .invoice-card {
+      box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
+      transition: all 0.2s ease-in-out;
+    }
+
+    /* وضع طابعة 80 مم على الشاشة */
+    .mode-thermal .invoice-paper {
+      width: 80mm;
+      max-width: 80mm;
+      min-height: 140mm;
+      padding: 4mm 3mm;
+      font-size: 8.5pt;
+      margin: 0 auto;
+      background: #ffffff;
+      color: #0f172a;
+    }
+
+    /* وضع ورق A4 على الشاشة */
+    .mode-a4 .invoice-paper {
+      width: 210mm;
+      max-width: 100%;
+      min-height: 297mm;
+      padding: 15mm 12mm;
+      font-size: 10pt;
+      margin: 0 auto;
+      background: #ffffff;
+      color: #0f172a;
+    }
+
+    /* وضع استيكر 50×25 مم على الشاشة */
+    .mode-sticker .invoice-paper {
+      width: 50mm;
+      max-width: 50mm;
+      height: 25mm;
+      max-height: 25mm;
+      padding: 1.5mm;
+      font-size: 6.5pt;
+      margin: 0 auto;
+      background: #ffffff;
+      color: #0f172a;
+      overflow: hidden;
+    }
+
+    /* إخفاء عناصر التحكم وقت الطباعة */
+    @media print {
+      body {
+        background: #ffffff !important;
+        margin: 0 !important;
+        padding: 0 !important;
+      }
+      .no-print {
+        display: none !important;
+      }
+      .invoice-container {
+        padding: 0 !important;
+        margin: 0 !important;
+        box-shadow: none !important;
+        border: none !important;
+      }
+      .invoice-card {
+        box-shadow: none !important;
+        border: none !important;
+      }
+
+      /* قواعد مقاسات الورق للطباعة */
+      .mode-thermal .invoice-paper {
+        width: 78mm !important;
+        max-width: 78mm !important;
+        padding: 2mm 1mm !important;
+        margin: 0 auto !important;
+      }
+      @page {
+        margin: 0;
+      }
+      .mode-thermal @page {
+        size: 80mm auto;
+        margin: 1.5mm;
+      }
+      .mode-a4 @page {
+        size: A4 portrait;
+        margin: 8mm;
+      }
+      .mode-sticker @page {
+        size: 50mm 25mm;
+        margin: 0;
+      }
+    }
+
+    /* الوضع الأخضر الزمردي المريح للشاشة (لا يؤثر على الورقة المطبوعة) */
+    body.dark-preview {
+      background-color: #06281e;
+      color: #f0fdf4;
+    }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen mode-thermal transition-colors duration-200">
+
+  <!-- ============================================================ -->
+  <!-- شريط التحكم العلوي (مخفي عند الطباعة) -->
+  <!-- ============================================================ -->
+  <header class="no-print sticky top-0 z-40 bg-slate-900 text-white border-b border-slate-800 shadow-lg px-4 py-3">
+    <div class="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-3">
+      
+      <!-- الجانب الأيمن: زر الرجوع واسم الصفحة -->
+      <div class="flex items-center gap-3">
+        <a href="index.html" class="flex items-center gap-2 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-white rounded-xl text-xs font-bold transition border border-slate-700">
+          <i class="fa-solid fa-arrow-right"></i>
+          <span>الرجوع للنظام 🏠</span>
+        </a>
+        <div class="border-r border-slate-700 pr-3 hidden sm:block">
+          <h1 class="font-black text-sm text-amber-400 flex items-center gap-1.5">
+            <i class="fa-solid fa-file-invoice"></i>
+            <span>صفحة الفاتورة المخصصة</span>
+          </h1>
+          <p class="text-[10px] text-slate-400">معاينة تفصيلية، طباعة حرارية A4، ومشاركة واتساب</p>
+        </div>
+      </div>
+
+      <!-- المنتصف: محدد الفاتورة والبحث السريع -->
+      <div class="flex items-center gap-2 flex-1 max-w-md">
+        <div class="relative w-full">
+          <i class="fa-solid fa-receipt absolute right-3 top-2.5 text-slate-400 text-xs pointer-events-none"></i>
+          <select id="invoice-select" onchange="onSelectInvoice(this.value)" class="w-full bg-slate-800 border border-slate-700 text-slate-200 text-xs rounded-xl pr-8 pl-3 py-2 outline-none focus:border-amber-400 font-bold transition">
+            <option value="">جارٍ تحميل الفواتير...</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- الجانب الأيسر: أزرار الطباعة والتبديل والمشاركة -->
+      <div class="flex items-center gap-1.5 flex-wrap">
+        
+        <!-- تبديل مقاس المعاينة -->
+        <div class="flex items-center bg-slate-800 p-1 rounded-xl border border-slate-700 text-xs font-bold">
+          <button onclick="setPrintMode('thermal')" id="btn-mode-thermal" class="px-2.5 py-1 rounded-lg bg-amber-500 text-slate-950 font-black transition flex items-center gap-1" title="عرض بمقاس طابعة الكاشير 80 مم">
+            <i class="fa-solid fa-receipt"></i>
+            <span class="hidden md:inline">80 مم حراري</span>
+          </button>
+          <button onclick="setPrintMode('a4')" id="btn-mode-a4" class="px-2.5 py-1 rounded-lg text-slate-300 hover:text-white transition flex items-center gap-1" title="عرض بمقاس ورق A4 رسمي">
+            <i class="fa-solid fa-file-lines"></i>
+            <span class="hidden md:inline">ورق A4</span>
+          </button>
+          <button onclick="setPrintMode('sticker')" id="btn-mode-sticker" class="px-2 py-1 rounded-lg text-slate-300 hover:text-white transition flex items-center gap-1" title="استيكر باركود 50×25 مم">
+            <i class="fa-solid fa-tag"></i>
+            <span class="hidden md:inline">استيكر</span>
+          </button>
+        </div>
+
+        <!-- أزرار الإجراءات الرئيسية -->
+        <button onclick="executePrint()" class="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-black transition flex items-center gap-1.5 shadow-md">
+          <i class="fa-solid fa-print"></i>
+          <span>طباعة 🖨️</span>
+        </button>
+
+        <button onclick="shareWhatsApp()" class="px-3 py-2 bg-emerald-700 hover:bg-emerald-600 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5" title="إرسال الفاتورة عبر واتساب">
+          <i class="fa-brands fa-whatsapp text-sm"></i>
+          <span class="hidden lg:inline">واتساب</span>
+        </button>
+
+        <button onclick="copyInvoiceLink()" class="p-2 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white rounded-xl text-xs transition border border-slate-700" title="نسخ رابط الفاتورة">
+          <i class="fa-solid fa-link"></i>
+        </button>
+
+        <button onclick="togglePreviewDark()" class="p-2 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-amber-400 rounded-xl text-xs transition border border-slate-700" title="تبديل وضع الخلفية (نهار/ليل)">
+          <i id="theme-icon" class="fa-solid fa-moon"></i>
+        </button>
+      </div>
+
+    </div>
+  </header>
+
+  <!-- ============================================================ -->
+  <!-- مساحة عرض الفاتورة (CANVAS) -->
+  <!-- ============================================================ -->
+  <main class="invoice-container p-4 md:p-8 flex items-center justify-center">
+    
+    <div id="invoice-paper" class="invoice-paper invoice-card border border-slate-200 rounded-xl relative shadow-xl">
+      <!-- يتم حقن محتوى الفاتورة ديناميكياً هنا -->
+      <div class="py-20 text-center text-slate-400 font-bold">
+        <i class="fa-solid fa-circle-notch fa-spin text-3xl mb-3 text-indigo-500"></i>
+        <p>جارٍ تحميل بيانات الفاتورة...</p>
+      </div>
+    </div>
+
+  </main>
+
+  <!-- تنبيه عائم لنسخ الرابط والعمليات -->
+  <div id="toast-msg" class="fixed bottom-6 left-1/2 -translate-x-1/2 bg-slate-900 text-white px-4 py-2 rounded-xl text-xs font-bold shadow-2xl border border-slate-700 hidden z-50 transition-all">
+    تم النسخ بنجاح!
+  </div>
+
+  <!-- سكربتات قاعدة البيانات والعمليات -->
+  <script src="db-core.js?v=85"></script>
+  <script src="reports-print.js?v=85"></script>
+
+  <script>
+    let currentInvoice = null;
+    let currentInvoiceType = 'sale'; // 'sale' | 'order' | 'purchase'
+    let currentPrintMode = 'thermal'; // 'thermal' | 'a4' | 'sticker'
+
+    // تهيئة الصفحة عند التحميل
+    window.addEventListener('DOMContentLoaded', () => {
+      // 1. تهيئة قاعدة البيانات المحلية
+      if (window.DB && typeof window.DB.init === 'function') {
+        window.DB.init();
+      }
+
+      // 2. قراءة معاملات الرابط
+      const urlParams = new URLSearchParams(window.location.search);
+      const queryId = urlParams.get('id') || urlParams.get('saleId') || urlParams.get('orderId') || urlParams.get('purchaseId');
+      const queryMode = urlParams.get('mode');
+      const autoprint = urlParams.get('autoprint');
+
+      if (queryMode && ['thermal', 'a4', 'sticker'].includes(queryMode)) {
+        setPrintMode(queryMode);
+      }
+
+      // 3. ملء قائمة الفواتير المتاحة
+      populateInvoiceDropdown(queryId);
+
+      // 4. عرض الفاتورة المحددة أو الأحدث
+      loadInvoiceById(queryId);
+
+      // 5. الطباعة الفورية إن كان الرابط يطلب ذلك
+      if (autoprint === '1' || autoprint === 'true') {
+        setTimeout(() => executePrint(), 600);
+      }
+    });
+
+    // ملء القائمة المنسدلة بالفواتير الأخيرة
+    function populateInvoiceDropdown(selectedId) {
+      const select = document.getElementById('invoice-select');
+      if (!select) return;
+
+      const sales = (window.DB && window.DB.data && window.DB.data.sales) || [];
+      const orders = (window.DB && window.DB.data && window.DB.data.orders) || [];
+      const purchases = (window.DB && window.DB.data && window.DB.data.purchases) || [];
+
+      let optionsHtml = '';
+
+      if (sales.length > 0) {
+        optionsHtml += '<optgroup label="🛍️ فواتير مبيعات الملابس">';
+        sales.slice(0, 30).forEach(s => {
+          const isSel = selectedId && (s.id.toLowerCase() === selectedId.toLowerCase());
+          optionsHtml += `<option value="sale:${s.id}" ${isSel ? 'selected' : ''}>فاتورة بيع #${s.id} - ${s.clientName || 'عميل صالة'} (${s.total || s.price} ج.م) - ${s.date}</option>`;
+        });
+        optionsHtml += '</optgroup>';
+      }
+
+      if (orders.length > 0) {
+        optionsHtml += '<optgroup label="👔 إيصالات مكوة وتصليح">';
+        orders.slice(0, 20).forEach(o => {
+          const isSel = selectedId && (o.id.toLowerCase() === selectedId.toLowerCase() || String(o.ticketNumber) === selectedId);
+          optionsHtml += `<option value="order:${o.id}" ${isSel ? 'selected' : ''}>إيصال مكوة #${o.ticketNumber || o.id} - ${o.clientName} (${o.totalPrice || o.price} ج.م)</option>`;
+        });
+        optionsHtml += '</optgroup>';
+      }
+
+      if (purchases.length > 0) {
+        optionsHtml += '<optgroup label="📦 فواتير المشتريات والتوريد">';
+        purchases.slice(0, 15).forEach(p => {
+          const isSel = selectedId && (p.id.toLowerCase() === selectedId.toLowerCase());
+          optionsHtml += `<option value="purchase:${p.id}" ${isSel ? 'selected' : ''}>فاتورة شراء #${p.id} - ${p.supplierName || 'مورد'} (${p.total} ج.م)</option>`;
+        });
+        optionsHtml += '</optgroup>';
+      }
+
+      if (!optionsHtml) {
+        optionsHtml = '<option value="">لا توجد فواتير مسجلة في النظام بعد</option>';
+      }
+
+      select.innerHTML = optionsHtml;
+    }
+
+    // التبديل عند اختيار فاتورة من القائمة
+    function onSelectInvoice(val) {
+      if (!val) return;
+      const [type, id] = val.split(':');
+      currentInvoiceType = type;
+      loadInvoiceById(id, type);
+
+      // تحديث الرابط في المتصفح دون إعادة تحميل الصفحة
+      const newUrl = window.location.pathname + '?id=' + encodeURIComponent(id) + (currentPrintMode !== 'thermal' ? ('&mode=' + currentPrintMode) : '');
+      window.history.replaceState(null, '', newUrl);
+    }
+
+    // جلب وعرض بيانات الفاتورة
+    function loadInvoiceById(targetId, forceType = null) {
+      const sales = (window.DB && window.DB.data && window.DB.data.sales) || [];
+      const orders = (window.DB && window.DB.data && window.DB.data.orders) || [];
+      const purchases = (window.DB && window.DB.data && window.DB.data.purchases) || [];
+
+      let found = null;
+      let type = forceType || 'sale';
+
+      if (targetId) {
+        const cleanId = String(targetId).trim().toLowerCase();
+        
+        // البحث في المبيعات
+        found = sales.find(s => s.id && s.id.toLowerCase() === cleanId);
+        if (found) {
+          type = 'sale';
+        } else {
+          // البحث في أوامر المكوة
+          found = orders.find(o => (o.id && o.id.toLowerCase() === cleanId) || String(o.ticketNumber) === cleanId);
+          if (found) {
+            type = 'order';
+          } else {
+            // البحث في المشتريات
+            found = purchases.find(p => p.id && p.id.toLowerCase() === cleanId);
+            if (found) type = 'purchase';
+          }
+        }
+      }
+
+      // إذا لم يحدد أو لم يوجد، اختر أحدث فاتورة بيع أو طلب
+      if (!found) {
+        if (sales.length > 0) {
+          found = sales[0];
+          type = 'sale';
+        } else if (orders.length > 0) {
+          found = orders[0];
+          type = 'order';
+        } else if (purchases.length > 0) {
+          found = purchases[0];
+          type = 'purchase';
+        }
+      }
+
+      if (!found) {
+        renderEmptyState();
+        return;
+      }
+
+      currentInvoice = found;
+      currentInvoiceType = type;
+
+      // تحديث عنوان الصفحة بالمتصفح
+      const invTitle = type === 'sale' ? `فاتورة بيع #${found.id}` : type === 'order' ? `إيصال مكوة #${found.ticketNumber || found.id}` : `فاتورة شراء #${found.id}`;
+      document.title = `${invTitle} - محل الأرزاق بالله`;
+
+      // رندرة الفاتورة بالشكل المطلوب
+      renderInvoiceHTML();
+    }
+
+    // رندرة الفاتورة بناء على النوع والوضع الحالي
+    function renderInvoiceHTML() {
+      const paper = document.getElementById('invoice-paper');
+      if (!paper || !currentInvoice) return;
+
+      const s = (window.DB && window.DB.data && window.DB.data.settings) || {};
+      const companyName = s.companyName || 'محل الأرزاق بالله';
+      const companySubtitle = s.companySubtitle || 'مكواة بالبخار • تصليح وتفصيل ملابس • مبيعات ملابس جاهزة';
+      const address = s.address || 'العنوان: المحل الرئيسي';
+      const phone = s.phone || '01000000000';
+      const curr = s.currency || 'ج.م';
+      const commercialRegister = s.commercialRegister || '102948';
+      const taxCard = s.taxCard || '839-201-942';
+      const vatNumber = s.vatNumber || '';
+      const vatRate = s.vatRate !== undefined ? s.vatRate : 0;
+      const enableVat = s.enableVat === true;
+
+      if (currentInvoiceType === 'sale') {
+        renderSaleInvoice(paper, currentInvoice, {
+          companyName, companySubtitle, address, phone, curr,
+          commercialRegister, taxCard, vatNumber, vatRate, enableVat
+        });
+      } else if (currentInvoiceType === 'order') {
+        renderOrderInvoice(paper, currentInvoice, { companyName, companySubtitle, address, phone, curr });
+      } else {
+        renderPurchaseInvoice(paper, currentInvoice, { companyName, companySubtitle, address, phone, curr });
+      }
+    }
+
+    // تنسيق التاريخ ومنع قلب الأرقام
+    function formatDisplayDate(dateStr, timeStr = '') {
+      if (!dateStr || dateStr === 'اليوم' || dateStr === 'الآن') {
+        const now = new Date();
+        const d = String(now.getDate()).padStart(2, '0');
+        const m = String(now.getMonth() + 1).padStart(2, '0');
+        const y = now.getFullYear();
+        dateStr = `${d}/${m}/${y}`;
+      } else {
+        let clean = String(dateStr).replace(/[\u200B-\u200F\uFEFF]/g, '').trim();
+        const eastern = ['٠','١','٢','٣','٤','٥','٦','٧','٨','٩'];
+        eastern.forEach((d, i) => clean = clean.split(d).join(String(i)));
+        const parts = clean.split(/[-/.]/);
+        if (parts.length >= 3) {
+          let d = parts[0], m = parts[1], y = parts[2];
+          if (d.length === 4) { y = parts[0]; m = parts[1]; d = parts[2]; }
+          d = String(d).padStart(2, '0');
+          m = String(m).padStart(2, '0');
+          if (y.length === 2) y = '20' + y;
+          dateStr = `${d}/${m}/${y}`;
+        }
+      }
+
+      if (timeStr) {
+        let cleanTime = String(timeStr).replace(/[\u200B-\u200F\uFEFF()]/g, '').trim();
+        const isPM = /م|مساء|pm/i.test(cleanTime);
+        const isAM = /ص|صباح|am/i.test(cleanTime);
+        const match = cleanTime.match(/(\d{1,2}):(\d{2})/);
+        if (match) {
+          const h = match[1].padStart(2, '0');
+          const m = match[2];
+          const period = isPM ? 'مساءً' : (isAM ? 'صباحاً' : '');
+          cleanTime = period ? `${h}:${m} ${period}` : `${h}:${m}`;
+        }
+        return `${dateStr} • ${cleanTime}`;
+      }
+      return dateStr;
+    }
+
+    // رندرة فاتورة مبيعات الملابس
+    function renderSaleInvoice(container, sale, shop) {
+      const totalAmount = Number(sale.total !== undefined ? sale.total : sale.price) || 0;
+      const paidAmount = Number(sale.paidAmount !== undefined ? sale.paidAmount : totalAmount);
+      const remainingAmount = Number(sale.remaining || Math.max(0, totalAmount - paidAmount));
+
+      let items = [];
+      if (Array.isArray(sale.items) && sale.items.length > 0) {
+        items = sale.items;
+      } else {
+        items = [{
+          name: sale.itemName || 'ملابس جاهزة',
+          qty: Number(sale.qty || 1),
+          price: Number(sale.price || totalAmount),
+          total: totalAmount
+        }];
+      }
+
+      const totalQty = items.reduce((sum, it) => sum + (Number(it.qty) || 1), 0);
+      const tafqeetText = window.Reports && window.Reports.tafqeet ? window.Reports.tafqeet(totalAmount) : '';
+
+      // في وضع الاستيكر المصغر
+      if (currentPrintMode === 'sticker') {
+        container.innerHTML = `
+          <div style="font-family: 'Cairo', monospace; direction: rtl; text-align: center; height: 100%; display: flex; flex-direction: column; justify-content: space-between; line-height: 1.1;">
+            <div style="font-weight: 900; font-size: 7.5pt; border-bottom: 1px solid #000; padding-bottom: 1px;">${shop.companyName}</div>
+            <div style="display: flex; justify-content: space-between; font-size: 6pt; font-weight: bold; margin: 1px 0;">
+              <span>#${sale.id}</span>
+              <span>${sale.clientName || 'عميل'}</span>
+            </div>
+            <div style="font-size: 6.5pt; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+              ${items.map(it => it.name).join(' + ')}
+            </div>
+            <div style="display: flex; justify-content: space-between; align-items: center; border-top: 1px dashed #000; padding-top: 1px; font-weight: 900; font-size: 7pt;">
+              <span>عدد: ${totalQty}</span>
+              <span style="font-size: 8pt; background: #000; color: #fff; padding: 0 4px; border-radius: 2px;">${totalAmount} ${shop.curr}</span>
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      // وضع الفاتورة التفصيلية (حراري أو A4)
+      const itemsRowsHtml = items.map((it, idx) => {
+        const itQty = Number(it.qty || 1);
+        const itPrice = Number(it.price || 0);
+        const itTotal = Number(it.total || (itQty * itPrice));
+        return `
+          <tr style="border-bottom: 1px dashed #cbd5e1; text-align: center;">
+            <td style="padding: 6px 3px; font-weight: bold; font-family: monospace;">${idx + 1}</td>
+            <td style="padding: 6px 4px; text-align: right; font-weight: 800;">
+              <div>${it.name || 'صنف'}</div>
+              ${it.category ? `<span style="font-size: 7.5pt; color: #64748b; font-weight: normal;">(${it.category})</span>` : ''}
+            </td>
+            <td style="padding: 6px 3px; font-weight: bold; font-family: monospace;">${itQty}</td>
+            <td style="padding: 6px 4px; font-weight: bold; font-family: monospace;">${itPrice.toLocaleString('ar-EG')}</td>
+            <td style="padding: 6px 4px; font-weight: 900; font-family: monospace;">${itTotal.toLocaleString('ar-EG')}</td>
+          </tr>
+        `;
+      }).join('');
+
+      container.innerHTML = `
+        <div style="direction: rtl; text-align: right; line-height: 1.35;">
+          
+          <!-- ترويسة المحل -->
+          <div style="text-align: center; border-bottom: 2px dashed #0f172a; padding-bottom: 8px; margin-bottom: 10px;">
+            <h2 style="margin: 0; font-size: ${currentPrintMode === 'a4' ? '18pt' : '14pt'}; font-weight: 900; color: #000;">${shop.companyName}</h2>
+            <p style="margin: 2px 0; font-size: ${currentPrintMode === 'a4' ? '10pt' : '8pt'}; font-weight: 700; color: #334155;">${shop.companySubtitle}</p>
+            ${shop.address ? `<p style="margin: 2px 0; font-size: 8pt; color: #475569;">📍 ${shop.address}</p>` : ''}
+            ${shop.phone ? `<p style="margin: 2px 0; font-size: 8.5pt; font-weight: 800; font-family: monospace; direction: ltr;">📞 ${shop.phone}</p>` : ''}
+            
+            <div style="display: inline-block; margin-top: 6px; padding: 4px 16px; background: #0f172a; color: #ffffff; font-size: ${currentPrintMode === 'a4' ? '11pt' : '9pt'}; font-weight: 900; border-radius: 6px;">
+              فاتورة مبيعات رسمية
+            </div>
+            
+            <!-- السجل التجاري والبطاقة الضريبية والقيمة المضافة -->
+            <div style="margin-top: 6px; font-size: 8pt; color: #334155; font-weight: 700; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px;">
+              ${(sale.commercialRegister || shop.commercialRegister) ? `<span><strong>س.ت:</strong> <span dir="ltr" style="font-family: monospace; font-weight: bold;">${sale.commercialRegister || shop.commercialRegister}</span></span>` : ''}
+              ${(sale.taxCard || shop.taxCard) ? `<span><strong>ب.ض:</strong> <span dir="ltr" style="font-family: monospace; font-weight: bold;">${sale.taxCard || shop.taxCard}</span></span>` : ''}
+              ${((sale.enableVat || shop.enableVat) && (sale.vatNumber || shop.vatNumber) && (Number(sale.taxAmount) > 0)) ? `<span><strong>ض.ق.م:</strong> <span dir="ltr" style="font-family: monospace; font-weight: bold;">${sale.vatNumber || shop.vatNumber}</span></span>` : ''}
+            </div>
+          </div>
+
+          <!-- بطاقة بيانات العملية والعميل -->
+          <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; font-size: 8.5pt;">
+            <div style="display: flex; justify-content: space-between; margin-bottom: 4px;">
+              <span><strong>رقم الفاتورة:</strong> <span style="font-family: monospace; font-weight: 900; color: #4338ca;">#${sale.id}</span></span>
+              <span><strong>طريقة الدفع:</strong> <span style="font-weight: 800; color: #047857;">${(sale.payMethod === 'نقدي وتحويل' || (sale.cashPaid > 0 && sale.transferPaid > 0)) ? ('نقدي ' + (sale.cashPaid||0) + ' + ' + (sale.transferChannel||'تحويل') + ' ' + (sale.transferPaid||0)) : (sale.payMethod || 'نقداً')}</span></span>
+            </div>
+            <div style="display: flex; justify-content: space-between; margin-bottom: 4px;">
+              <span><strong>التاريخ:</strong> <span dir="ltr" style="font-family: monospace; font-weight: bold; unicode-bidi: isolate;">${formatDisplayDate(sale.date)}</span></span>
+              <span><strong>الوقت:</strong> <span dir="ltr" style="font-family: monospace; font-weight: bold; unicode-bidi: isolate;">${sale.time || ''}</span></span>
+            </div>
+            <div style="border-top: 1px dotted #cbd5e1; padding-top: 4px; margin-top: 4px;">
+              <span><strong>اسم العميل:</strong> <span style="font-weight: 800;">${sale.clientName || 'عميل صالة / نقدي'}</span></span>
+            </div>
+          </div>
+
+          <!-- جدول بنود الأصناف -->
+          <table style="width: 100%; border-collapse: collapse; font-size: ${currentPrintMode === 'a4' ? '9.5pt' : '8.5pt'}; margin-bottom: 10px;">
+            <thead>
+              <tr style="background: #f1f5f9; border-top: 1.5px solid #000; border-bottom: 1.5px solid #000; text-align: center;">
+                <th style="padding: 6px 2px; width: 28px;">م</th>
+                <th style="padding: 6px 4px; text-align: right;">الصنف والبيان</th>
+                <th style="padding: 6px 2px; width: 40px;">العدد</th>
+                <th style="padding: 6px 4px; width: 60px;">السعر</th>
+                <th style="padding: 6px 4px; width: 65px;">الإجمالي</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${itemsRowsHtml}
+            </tbody>
+          </table>
+
+          <!-- ملخص الحساب والإجماليات -->
+          <div style="border-top: 2px dashed #000; padding-top: 8px; margin-bottom: 10px;">
+            <div style="display: flex; justify-content: space-between; font-size: 8.5pt; margin-bottom: 3px;">
+              <span>عدد الأصناف المباعة:</span>
+              <span style="font-weight: 800; font-family: monospace;">${totalQty} قطعة</span>
+            </div>
+            
+            <div style="display: flex; justify-content: space-between; font-size: ${currentPrintMode === 'a4' ? '13pt' : '11pt'}; font-weight: 900; background: #f1f5f9; padding: 7px 10px; border-radius: 6px; border: 1.5px solid #000; margin: 5px 0;">
+              <span>المبلغ الإجمالي المستحق:</span>
+              <span style="font-family: monospace; color: #000;">${totalAmount.toLocaleString('ar-EG')} ${shop.curr}</span>
+            </div>
+            
+            <div style="display: flex; justify-content: space-between; font-size: 8.5pt; margin-bottom: 2px;">
+              <span>المبلغ المدفوع:</span>
+              <span style="font-weight: 800; font-family: monospace;">${paidAmount.toLocaleString('ar-EG')} ${shop.curr}</span>
+            </div>
+
+            ${remainingAmount > 0 ? `
+            <div style="display: flex; justify-content: space-between; font-size: 9pt; font-weight: 900; color: #e11d48; margin-bottom: 2px;">
+              <span>المتبقي على العميل:</span>
+              <span style="font-family: monospace;">${remainingAmount.toLocaleString('ar-EG')} ${shop.curr}</span>
+            </div>` : ''}
+
+            <!-- تفقيط المبلغ كتابة -->
+            ${tafqeetText ? `
+            <div style="font-size: 8pt; font-weight: bold; color: #334155; text-align: center; margin-top: 5px; padding: 4px; background: #fafafa; border-radius: 4px; border: 1px dashed #cbd5e1;">
+              فقط ${tafqeetText}
+            </div>` : ''}
+          </div>
+
+          <!-- باركود الفاتورة الرسومي -->
+          <div style="text-align: center; margin: 8px 0;">
+            <svg id="invoice-barcode" style="display: inline-block; max-height: 38px; width: 65%;"></svg>
+            <div style="font-family: monospace; font-size: 8pt; letter-spacing: 2px; font-weight: bold; margin-top: 2px;">*${sale.id}*</div>
+          </div>
+
+          <!-- شروط الاسترجاع وتذييل الفاتورة -->
+          <div style="border-top: 1.5px dashed #000; padding-top: 8px; text-align: center; font-size: 7.5pt; color: #475569;">
+            <p style="margin: 2px 0; font-weight: bold; color: #0f172a;">* البضاعة المباعة ترد وتستبدل خلال 14 يوماً مع إحضار أصل الفاتورة وبحالتها الأصلية.</p>
+            <p style="margin: 4px 0; font-size: 8.5pt; font-weight: 900; color: #000;">شكراً لزيارتكم ونسعد بخدمتكم دائماً 🙏</p>
+            <div style="margin-top: 6px; font-family: monospace; font-size: 7pt; color: #94a3b8;">
+              نظام الأرزاق بالله المتكامل • طبع في: ${new Date().toLocaleTimeString('ar-EG')}
+            </div>
+          </div>
+
+        </div>
+      `;
+
+      // رسم الباركود المباشر
+      drawSvgBarcode('invoice-barcode', sale.id);
+    }
+
+    // رندرة إيصال أمر المكوة والتصليح
+    function renderOrderInvoice(container, order, shop) {
+      const totalAmount = Number(order.totalPrice || order.price || 0);
+      const paidAmount = Number(order.paidAmount || 0);
+      const remainingAmount = Math.max(0, totalAmount - paidAmount);
+
+      container.innerHTML = `
+        <div style="direction: rtl; text-align: right; line-height: 1.35;">
+          <div style="text-align: center; border-bottom: 2px dashed #000; padding-bottom: 8px; margin-bottom: 10px;">
+            <h2 style="margin: 0; font-size: 14pt; font-weight: 900;">${shop.companyName}</h2>
+            <p style="margin: 2px 0; font-size: 8pt; font-weight: 700; color: #334155;">إيصال تسليم واستلام ملابس (مكواة وتفصيل)</p>
+            <div style="display: inline-block; margin-top: 6px; padding: 4px 16px; background: #0f172a; color: #fff; font-size: 11pt; font-weight: 900; border-radius: 6px;">
+              رقم البون: #${order.ticketNumber || order.id}
+            </div>
+          </div>
+
+          <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; font-size: 8.5pt;">
+            <div style="display: flex; justify-content: space-between; margin-bottom: 3px;">
+              <span><strong>العميل:</strong> <span style="font-weight: 800;">${order.clientName || 'عميل'}</span></span>
+              <span><strong>الهاتف:</strong> ${order.clientPhone || '-'}</span>
+            </div>
+            <div style="display: flex; justify-content: space-between; margin-bottom: 3px;">
+              <span><strong>تاريخ الاستلام:</strong> ${order.date || 'اليوم'}</span>
+              <span><strong>تاريخ التسليم:</strong> ${order.deliveryDate || 'في أقرب وقت'}</span>
+            </div>
+            <div style="display: flex; justify-content: space-between;">
+              <span><strong>عدد القطع:</strong> <span style="font-weight: 800;">${order.itemCount || 1} قطعة</span></span>
+              <span><strong>الحالة:</strong> ${order.status || 'قيد التنفيذ'}</span>
+            </div>
+          </div>
+
+          <div style="border-top: 1.5px solid #000; border-bottom: 1.5px solid #000; padding: 6px 0; margin-bottom: 8px; font-size: 9pt;">
+            <div style="font-weight: 800; margin-bottom: 4px;">الخدمة والبيان:</div>
+            <div style="font-size: 8.5pt; color: #334155;">${order.notes || order.serviceType || 'مكواة بالبخار'}</div>
+          </div>
+
+          <div style="border-top: 2px dashed #000; padding-top: 6px; margin-bottom: 8px;">
+            <div style="display: flex; justify-content: space-between; font-size: 11pt; font-weight: 900; background: #f1f5f9; padding: 6px 8px; border-radius: 4px; border: 1.5px solid #000; margin: 4px 0;">
+              <span>المبلغ الإجمالي:</span>
+              <span>${totalAmount.toLocaleString('ar-EG')} ${shop.curr}</span>
+            </div>
+            <div style="display: flex; justify-content: space-between; font-size: 8.5pt;">
+              <span>المدفوع:</span>
+              <span style="font-weight: 800;">${paidAmount.toLocaleString('ar-EG')} ${shop.curr}</span>
+            </div>
+            <div style="display: flex; justify-content: space-between; font-size: 9pt; font-weight: 900; color: ${remainingAmount > 0 ? '#e11d48' : '#047857'};">
+              <span>المتبقي:</span>
+              <span>${remainingAmount > 0 ? (remainingAmount.toLocaleString('ar-EG') + ' ' + shop.curr) : 'خالص بالكامل ✅'}</span>
+            </div>
+          </div>
+
+          <div style="text-align: center; margin: 8px 0;">
+            <svg id="order-barcode" style="display: inline-block; max-height: 38px; width: 65%;"></svg>
+            <div style="font-family: monospace; font-size: 8pt; font-weight: bold;">*${order.ticketNumber || order.id}*</div>
+          </div>
+
+          <div style="border-top: 1.5px dashed #000; padding-top: 6px; text-align: center; font-size: 7.5pt; color: #64748b;">
+            <p style="margin: 2px 0;">* المحل غير مسؤول عن الملابس المتروكة بعد مرور 30 يوماً من تاريخ التسليم.</p>
+            <p style="margin: 3px 0; font-weight: 800; color: #000;">يسعدنا دائماً خدمتكم 🙏</p>
+          </div>
+        </div>
+      `;
+      drawSvgBarcode('order-barcode', String(order.ticketNumber || order.id));
+    }
+
+    // رندرة فاتورة المشتريات
+    function renderPurchaseInvoice(container, pur, shop) {
+      const totalAmount = Number(pur.total || 0);
+      const paidAmount = Number(pur.paidAmount !== undefined ? pur.paidAmount : totalAmount);
+      const remainingAmount = Number(pur.remaining || 0);
+
+      container.innerHTML = `
+        <div style="direction: rtl; text-align: right; line-height: 1.35;">
+          <div style="text-align: center; border-bottom: 2px dashed #000; padding-bottom: 8px; margin-bottom: 10px;">
+            <h2 style="margin: 0; font-size: 14pt; font-weight: 900;">${shop.companyName}</h2>
+            <p style="margin: 2px 0; font-size: 8.5pt; font-weight: 700;">سند استلام فاتورة مشتريات وتوريد بضاعة</p>
+            <div style="display: inline-block; margin-top: 6px; padding: 4px 16px; background: #4338ca; color: #fff; font-size: 9.5pt; font-weight: 900; border-radius: 6px;">
+              فاتورة مشتريات #${pur.id}
+            </div>
+          </div>
+
+          <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; font-size: 8.5pt;">
+            <div style="display: flex; justify-content: space-between; margin-bottom: 3px;">
+              <span><strong>المورد:</strong> <span style="font-weight: 800;">${pur.supplierName || 'مورد عام'}</span></span>
+              <span><strong>رقم فاتورة المورد:</strong> ${pur.invoiceNumber || '-'}</span>
+            </div>
+            <div style="display: flex; justify-content: space-between;">
+              <span><strong>تاريخ الشراء:</strong> ${pur.date}</span>
+              <span><strong>طريقة السداد:</strong> ${pur.payMethod || 'كاش'}</span>
+            </div>
+          </div>
+
+          <div style="border-top: 1.5px solid #000; border-bottom: 1.5px solid #000; padding: 8px 0; margin-bottom: 10px;">
+            <div style="font-weight: 800; margin-bottom: 4px;">البيان: ${pur.itemName}</div>
+            <div style="display: flex; justify-content: space-between; font-size: 8.5pt;">
+              <span>الكمية المشتراة: <strong>${pur.qty} قطعة</strong></span>
+              <span>إجمالي الفاتورة: <strong>${totalAmount.toLocaleString('ar-EG')} ${shop.curr}</strong></span>
+            </div>
+          </div>
+
+          <div style="border-top: 2px dashed #000; padding-top: 6px; margin-bottom: 8px;">
+            <div style="display: flex; justify-content: space-between; font-size: 8.5pt;">
+              <span>المبلغ المسدد للمورد:</span>
+              <span style="font-weight: 800; font-family: monospace;">${paidAmount.toLocaleString('ar-EG')} ${shop.curr}</span>
+            </div>
+            <div style="display: flex; justify-content: space-between; font-size: 9pt; font-weight: 900; color: ${remainingAmount > 0 ? '#e11d48' : '#047857'};">
+              <span>المتبقي للمورد:</span>
+              <span>${remainingAmount > 0 ? (remainingAmount.toLocaleString('ar-EG') + ' ' + shop.curr) : 'خالص بالكامل ✅'}</span>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // رسم باركود SVG دقيق وخفيف
+    function drawSvgBarcode(targetSvgId, codeText) {
+      const svg = document.getElementById(targetSvgId);
+      if (!svg) return;
+
+      const codeStr = String(codeText || '0000').toUpperCase();
+      let pattern = '101'; // البداية
+
+      for (let i = 0; i < codeStr.length; i++) {
+        const charCode = codeStr.charCodeAt(i);
+        const bin = ((charCode * 17) % 31).toString(2).padStart(5, '0');
+        pattern += bin + '0';
+      }
+      pattern += '101'; // النهاية
+
+      const barWidth = 2;
+      const height = 36;
+      let svgHtml = '';
+      let x = 0;
+
+      for (let i = 0; i < pattern.length; i++) {
+        if (pattern[i] === '1') {
+          svgHtml += `<rect x="${x}" y="0" width="${barWidth}" height="${height}" fill="#000" />`;
+        }
+        x += barWidth;
+      }
+
+      svg.setAttribute('viewBox', `0 0 ${x} ${height}`);
+      svg.innerHTML = svgHtml;
+    }
+
+    // تبديل مقاس المعاينة (80 مم حراري / A4 / استيكر)
+    function setPrintMode(mode) {
+      currentPrintMode = mode;
+      document.body.classList.remove('mode-thermal', 'mode-a4', 'mode-sticker');
+      document.body.classList.add('mode-' + mode);
+
+      ['thermal', 'a4', 'sticker'].forEach(m => {
+        const btn = document.getElementById('btn-mode-' + m);
+        if (btn) {
+          if (m === mode) {
+            btn.className = 'px-2.5 py-1 rounded-lg bg-amber-500 text-slate-950 font-black transition flex items-center gap-1 shadow-xs';
+          } else {
+            btn.className = 'px-2.5 py-1 rounded-lg text-slate-300 hover:text-white transition flex items-center gap-1';
+          }
+        }
+      });
+
+      renderInvoiceHTML();
+    }
+
+    // تنفيذ الطباعة المباشرة
+    function executePrint() {
+      window.print();
+    }
+
+    // مشاركة الفاتورة عبر واتساب
+    function shareWhatsApp() {
+      if (!currentInvoice) return;
+
+      const s = (window.DB && window.DB.data && window.DB.data.settings) || {};
+      const shopName = s.companyName || 'محل الأرزاق بالله';
+      const curr = s.currency || 'ج.م';
+      const sale = currentInvoice;
+      const total = Number(sale.total || sale.totalPrice || sale.price || 0);
+
+      let itemsText = '';
+      if (Array.isArray(sale.items) && sale.items.length > 0) {
+        itemsText = sale.items.map((it, i) => `${i + 1}- ${it.name} (عدد ${it.qty || 1} × ${it.price} = ${(it.qty || 1) * it.price} ${curr})`).join('\n');
+      } else {
+        itemsText = `1- ${sale.itemName || sale.serviceType || 'ملابس'} (إجمالي = ${total} ${curr})`;
+      }
+
+      const invNo = sale.id || sale.ticketNumber || '0';
+      const msg = `🧾 *فاتورة رسمية - ${shopName}*\n` +
+        `رقم الفاتورة: #${invNo}\n` +
+        `التاريخ: ${sale.date || 'اليوم'} ${sale.time || ''}\n` +
+        `العميل: ${sale.clientName || 'عميل صالة'}\n\n` +
+        `📦 *البيان والأصناف:*\n${itemsText}\n\n` +
+        `💵 *الإجمالي المستحق:* ${total.toLocaleString('ar-EG')} ${curr}\n` +
+        `طريقة الدفع: ${(sale.payMethod === 'نقدي وتحويل' || (sale.cashPaid > 0 && sale.transferPaid > 0)) ? ('نقدي ' + (sale.cashPaid||0) + ' + ' + (sale.transferChannel||'تحويل') + ' ' + (sale.transferPaid||0)) : (sale.payMethod || 'نقداً')}\n\n` +
+        `شكراً لتعاملكم معنا ونسعد دائماً بخدمتكم 🙏`;
+
+      const encoded = encodeURIComponent(msg);
+      window.open(`https://wa.me/?text=${encoded}`, '_blank');
+    }
+
+    // نسخ رابط الفاتورة للمشاركة
+    function copyInvoiceLink() {
+      const url = window.location.href;
+      navigator.clipboard.writeText(url).then(() => {
+        showToast('تم نسخ رابط الفاتورة بنجاح! 📋');
+      }).catch(() => {
+        showToast('تعذر نسخ الرابط تلقائياً');
+      });
+    }
+
+    // تبديل خلفية الشاشة بين النهار والليل
+    function togglePreviewDark() {
+      document.body.classList.toggle('dark-preview');
+      const isDark = document.body.classList.contains('dark-preview');
+      const icon = document.getElementById('theme-icon');
+      if (icon) {
+        icon.className = isDark ? 'fa-solid fa-sun text-amber-400' : 'fa-solid fa-moon text-slate-300';
+      }
+    }
+
+    // إظهار إشعار عائم
+    function showToast(text) {
+      const t = document.getElementById('toast-msg');
+      if (!t) return;
+      t.textContent = text;
+      t.classList.remove('hidden');
+      setTimeout(() => t.classList.add('hidden'), 2500);
+    }
+
+    // حالة عدم وجود فواتير
+    function renderEmptyState() {
+      const paper = document.getElementById('invoice-paper');
+      if (!paper) return;
+      paper.innerHTML = `
+        <div class="py-16 text-center text-slate-400 font-bold">
+          <i class="fa-solid fa-folder-open text-4xl mb-3 text-slate-300"></i>
+          <h3 class="text-base font-black text-slate-700 mb-1">لا توجد فاتورة لعرضها</h3>
+          <p class="text-xs text-slate-400 mb-4">لم يتم العثور على الفاتورة المطلوبة، أو لم يتم تسجيل مبيعات بعد.</p>
+          <a href="index.html" class="inline-flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold transition">
+            <i class="fa-solid fa-arrow-right"></i>
+            <span>الرجوع للنظام وتسجيل بيع</span>
+          </a>
+        </div>
+      `;
+    }
+  </script>
+</body>
+</html>

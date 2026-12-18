@@ -1,0 +1,843 @@
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const crypto = require('crypto');
+const { exec, execSync } = require('child_process');
+
+const PORT = process.env.PORT || 3000;
+const ROOT_DIR = __dirname;
+
+// ================================================================
+// 🔒 نظام الحماية من النسخ وقفل العتاد (HARDWARE COPY PROTECTION)
+// ================================================================
+function getMachineFingerprint() {
+  let raw = '';
+  try {
+    const out = execSync('reg query "HKLM\\SOFTWARE\\Microsoft\\Cryptography" /v MachineGuid', { encoding: 'utf8', timeout: 2000 });
+    const match = out.match(/MachineGuid\s+REG_SZ\s+([^\r\n]+)/i);
+    if (match && match[1]) raw += match[1].trim();
+  } catch(e) {}
+
+  try {
+    const out = execSync('powershell -Command "(Get-CimInstance Win32_ComputerSystemProduct).UUID"', { encoding: 'utf8', timeout: 3000 });
+    if (out && out.trim()) raw += '_' + out.trim();
+  } catch(e) {}
+
+  if (!raw) {
+    try {
+      const cpus = os.cpus();
+      if (cpus && cpus.length > 0) raw += '_' + cpus[0].model;
+      const ifaces = os.networkInterfaces();
+      for (const name in ifaces) {
+        for (const net of ifaces[name]) {
+          if (net.mac && net.mac !== '00:00:00:00:00:00') {
+            raw += '_' + net.mac;
+            break;
+          }
+        }
+      }
+    } catch(e) {}
+  }
+
+  if (!raw) raw = os.hostname() + '_' + os.platform() + '_' + os.arch();
+
+  const hash = crypto.createHash('sha256').update(raw).digest('hex').toUpperCase();
+  return `ARZAQ-${hash.slice(0, 4)}-${hash.slice(4, 8)}-${hash.slice(8, 12)}-${hash.slice(12, 16)}`;
+}
+
+const LICENSE_SALT = 'ARZAQ_BELLAH_PROTECTION_KEY_SALT_2026_MASTER_SECRET';
+
+function generateLicenseKey(machineId) {
+  if (!machineId) return '';
+  const hash = crypto.createHmac('sha256', LICENSE_SALT).update(machineId.trim().toUpperCase()).digest('hex').toUpperCase();
+  return `LIC-${hash.slice(0, 4)}-${hash.slice(4, 8)}-${hash.slice(8, 12)}-${hash.slice(12, 16)}`;
+}
+
+function verifyLicense(machineId, licenseKey) {
+  if (!licenseKey || typeof licenseKey !== 'string') return false;
+  return licenseKey.trim().toUpperCase() === generateLicenseKey(machineId);
+}
+
+const LICENSE_FILE = path.join(ROOT_DIR, 'data', 'license.json');
+const currentMachineId = getMachineFingerprint();
+
+const MASTER_DEVELOPER_MACHINE = 'ARZAQ-FA0C-1EB2-1BB4-A248';
+
+function getLicenseStatus() {
+  if (!fs.existsSync(LICENSE_FILE)) {
+    return {
+      isLicensed: false,
+      machineId: currentMachineId,
+      storedMachineId: 'جهاز جديد غير مفعل (مطلوب التفعيل الإلزامي 🔒)',
+      licenseKey: '',
+      status: 'UNLICENSED'
+    };
+  }
+
+  try {
+    const raw = fs.readFileSync(LICENSE_FILE, 'utf8');
+    const data = JSON.parse(raw);
+    const isValid = (data.machineId === currentMachineId) && verifyLicense(currentMachineId, data.licenseKey);
+    return {
+      isLicensed: isValid,
+      machineId: currentMachineId,
+      storedMachineId: data.machineId,
+      licenseKey: data.licenseKey,
+      licensedTo: data.licensedTo || 'محل الأرزاق بالله',
+      licensedAt: data.licensedAt,
+      status: isValid ? 'ACTIVE' : 'MACHINE_MISMATCH'
+    };
+  } catch(e) {
+    return { isLicensed: false, machineId: currentMachineId, error: e.message };
+  }
+}
+
+// تشغيل الفحص المبدئي عند بدء السيرفر
+const initialLicenseCheck = getLicenseStatus();
+
+// ================================================================
+// 🏢 نظام المتاجر السحابية المتعددة وقواعد البيانات المعزولة (MULTI-TENANCY)
+// ================================================================
+const TENANTS_DIR = path.join(ROOT_DIR, 'data', 'tenants');
+const TENANTS_REG_FILE = path.join(ROOT_DIR, 'data', 'tenants_registry.json');
+
+function ensureTenantsDir() {
+  if (!fs.existsSync(TENANTS_DIR)) {
+    fs.mkdirSync(TENANTS_DIR, { recursive: true });
+  }
+}
+
+function getTenantsRegistry() {
+  ensureTenantsDir();
+  if (!fs.existsSync(TENANTS_REG_FILE)) {
+    const initial = {
+      tenants: [
+        {
+          id: 'main',
+          storeCode: 'main',
+          storeName: 'محل الأرزاق بالله (المتجر الرئيسي)',
+          ownerName: 'الإدارة العامة',
+          phone: '',
+          pin: '1234',
+          createdAt: new Date().toISOString(),
+          status: 'ACTIVE',
+          plan: 'master',
+          notes: 'المتجر الأساسي للمالك الأصلي'
+        }
+      ]
+    };
+    try {
+      fs.writeFileSync(TENANTS_REG_FILE, JSON.stringify(initial, null, 2), 'utf8');
+      return initial;
+    } catch (e) {
+      return initial;
+    }
+  }
+  try {
+    return JSON.parse(fs.readFileSync(TENANTS_REG_FILE, 'utf8'));
+  } catch (e) {
+    return { tenants: [] };
+  }
+}
+
+function saveTenantsRegistry(data) {
+  ensureTenantsDir();
+  fs.writeFileSync(TENANTS_REG_FILE, JSON.stringify(data, null, 2), 'utf8');
+}
+
+function sanitizeStoreCode(code) {
+  if (!code || typeof code !== 'string') return '';
+  return code.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 32);
+}
+
+function getTenantDbPath(storeCode) {
+  const safe = sanitizeStoreCode(storeCode);
+  if (safe === 'main' || safe === 'default') {
+    return path.join(ROOT_DIR, 'data', 'arzaq-db.json');
+  }
+  ensureTenantsDir();
+  return path.join(TENANTS_DIR, `${safe}.json`);
+}
+
+function getSeedDataForTenant(tenant) {
+  const storeName = tenant.storeName || 'مؤسسة التجارة والخدمات';
+  const ownerName = tenant.ownerName || 'الإدارة';
+  const phone = tenant.phone || '';
+  const pin = tenant.pin || '1234';
+
+  return {
+    version: 2,
+    settings: {
+      companyName: storeName,
+      companySubtitle: 'إدارة المبيعات • الخدمات • المصاريف • العملاء والموردين',
+      phone: phone,
+      address: '',
+      currency: 'ج.م',
+      commercialRegister: '',
+      taxCard: '',
+      vatNumber: '',
+      vatRate: 0,
+      enableVat: false,
+      invoiceFooter: 'شكراً لتعاملكم معنا ونسعد دائماً بخدمتكم 🙏',
+      trackingBaseUrl: '',
+      adminPin: pin,
+      partnerPin: pin,
+      salariesPin: pin,
+      partnerName: 'الشريك',
+      partnerPhone: '',
+      partnerSharePercent: 50,
+      newYearPin: '5555',
+      resetZeroPin: '9999',
+      quotationTerms: '1. الاستلام بأصل الإيصال أو رقم التليفون المسجل.\n2. نضمن أعلى درجات العناية بالخدمة والجودة.'
+    },
+    treasury: {
+      openingCashBalance: 0,
+      openingBalances: {
+        cashBalance: 0,
+        vodafoneCash: 0,
+        instaPay: 0,
+        inPocket: 0,
+        atHome: 0,
+        otherPlace: 0
+      },
+      cashBalance: 0,
+      vodafoneCash: 0,
+      instaPay: 0,
+      inPocket: 0,
+      atHome: 0,
+      otherPlace: 0,
+      bankBalance: 0
+    },
+    treasuryTransfers: [],
+    quickServices: [
+      { id: 'QS-01', name: 'خدمة سريعة 1', category: 'خدمات', price: 20, icon: '⚡' },
+      { id: 'QS-02', name: 'خدمة سريعة 2', category: 'خدمات', price: 35, icon: '✂️' },
+      { id: 'QS-03', name: 'خدمة ممتازة', category: 'خدمات', price: 50, icon: '⭐' }
+    ],
+    inventory: [],
+    orders: [],
+    sales: [],
+    suppliers: [],
+    salesReturns: [],
+    purchaseReturns: [],
+    supplierPayments: [],
+    partnerWithdrawals: [],
+    partners: [],
+    employees: [],
+    purchases: [],
+    expenses: [],
+    salaries: [],
+    clients: [],
+    activityLogs: [],
+    garmentSuggestions: [
+      { id: 'GS-01', text: 'صنف 1', icon: '📦' },
+      { id: 'GS-02', text: 'صنف 2', icon: '👕' }
+    ],
+    noteSuggestions: [
+      { id: 'NS-01', text: 'مستعجل اليوم ⚡', short: '⚡ مستعجل', color: 'rose' },
+      { id: 'NS-02', text: 'عادي', short: 'عادي', color: 'slate' }
+    ],
+    shopExpensePresets: [
+      'كهرباء وغاز ومرافق',
+      'إيجار المكان',
+      'مستلزمات تشغيل ونثريات',
+      'صيانة دورية',
+      'ضيافة وشاي'
+    ],
+    homeExpensePresets: [
+      'مسحوبات شخصية',
+      'مصاريف عائلية'
+    ]
+  };
+}
+
+function resolveTenant(req) {
+  let code = req.headers['x-tenant-id'] || req.headers['x-store-code'];
+
+  if (!code) {
+    try {
+      const parsedUrl = new URL(req.url, 'http://localhost');
+      code = parsedUrl.searchParams.get('store') || parsedUrl.searchParams.get('tenant');
+    } catch(e) {}
+  }
+
+  const safeCode = sanitizeStoreCode(code);
+  const ip = req.socket.remoteAddress || '';
+  const isLocal = ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1' || ip === 'localhost';
+
+  const reg = getTenantsRegistry();
+
+  if (!safeCode) {
+    if (isLocal) {
+      return reg.tenants.find(t => t.storeCode === 'main') || {
+        id: 'main',
+        storeCode: 'main',
+        storeName: 'محل الأرزاق بالله (المتجر الرئيسي)',
+        status: 'ACTIVE'
+      };
+    }
+    return { error: 'TENANT_REQUIRED', message: 'يرجى تسجيل الدخول إلى متجرك السحابي بكود المتجر.' };
+  }
+
+  let tenant = reg.tenants.find(t => t.storeCode === safeCode || t.id === safeCode);
+  if (!tenant) {
+    if (safeCode === 'main') {
+      return {
+        id: 'main',
+        storeCode: 'main',
+        storeName: 'محل الأرزاق بالله (المتجر الرئيسي)',
+        status: 'ACTIVE'
+      };
+    }
+    return { error: 'TENANT_NOT_FOUND', message: `كود المتجر (${safeCode}) غير مسجل في النظام!` };
+  }
+
+  if (tenant.status === 'SUSPENDED') {
+    return { error: 'ACCOUNT_SUSPENDED', message: 'هذا المتجر موقوف مؤقتاً. يرجى التواصل مع إدارة النظام للتجديد.' };
+  }
+
+  return tenant;
+}
+
+// MIME Types
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+  '.webp': 'image/webp',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+  '.ogg': 'audio/ogg',
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+  '.ttf': 'font/ttf',
+  '.eot': 'application/vnd.ms-fontobject'
+};
+
+// Get local IPv4 address
+function getLocalIp() {
+  const ifaces = os.networkInterfaces();
+  for (const name in ifaces) {
+    for (const net of ifaces[name]) {
+      if (net.family === 'IPv4' && !net.internal) {
+        return net.address;
+      }
+    }
+  }
+  return 'localhost';
+}
+
+const localIp = getLocalIp();
+
+const server = http.createServer((req, res) => {
+  // Parse clean URL path
+  let reqUrl = req.url.split('?')[0];
+
+  // Health check endpoint for Cloud / Railway / Docker
+
+  // Fast external JSON file storage endpoint (data/arzaq-db.json)
+  if (reqUrl === '/api/erp-state') {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
+    const dbFile = path.join(ROOT_DIR, 'data', 'arzaq-db.json');
+    if (req.method === 'GET') {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      if (fs.existsSync(dbFile)) return fs.createReadStream(dbFile).pipe(res);
+      return res.end(JSON.stringify({ ok: false, empty: true }));
+    }
+    if (req.method === 'POST') {
+      let body = '';
+      req.on('data', chunk => { body += chunk; if (body.length > 25 * 1024 * 1024) req.destroy(); });
+      req.on('end', () => {
+        try {
+          const parsed = JSON.parse(body);
+          const dir = path.dirname(dbFile);
+          if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+          fs.writeFileSync(dbFile, JSON.stringify(parsed, null, 2), 'utf8');
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+          return res.end(JSON.stringify({ ok: true, file: 'data/arzaq-db.json' }));
+        } catch (err) {
+          res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+          return res.end(JSON.stringify({ ok: false, error: err.message }));
+        }
+      });
+      return;
+    }
+  }
+
+  if (reqUrl === '/api/health') {
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Access-Control-Allow-Origin': '*'
+    });
+    return res.end(JSON.stringify({ ok: true, status: 'healthy', timestamp: new Date().toISOString() }));
+  }
+
+  // 🔒 License Status & Hardware Protection Endpoints
+  if (reqUrl === '/api/license') {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
+
+    const lic = getLicenseStatus();
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    return res.end(JSON.stringify({ ok: true, ...lic }));
+  }
+
+  if (reqUrl === '/api/license/activate') {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
+
+    let body = '';
+    req.on('data', chunk => { body += chunk; });
+    req.on('end', () => {
+      try {
+        const { licenseKey, adminPin, licensedTo } = JSON.parse(body || '{}');
+        if (adminPin !== '1234') {
+          res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8' });
+          return res.end(JSON.stringify({ ok: false, error: 'رمز المدير (PIN) غير صحيح!' }));
+        }
+        if (!verifyLicense(currentMachineId, licenseKey)) {
+          res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+          return res.end(JSON.stringify({ ok: false, error: 'مفتاح الترخيص غير مطابق لهذا الجهاز!' }));
+        }
+
+        const newLic = {
+          machineId: currentMachineId,
+          licenseKey: licenseKey.trim().toUpperCase(),
+          licensedTo: licensedTo || 'محل الأرزاق بالله (جهاز معتمد)',
+          licensedAt: new Date().toISOString(),
+          status: 'ACTIVE'
+        };
+        const dir = path.dirname(LICENSE_FILE);
+        if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(LICENSE_FILE, JSON.stringify(newLic, null, 2), 'utf8');
+
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        return res.end(JSON.stringify({ ok: true, message: 'تم تفعيل وترخيص الجهاز بنجاح 🔒', license: newLic }));
+      } catch (e) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+        return res.end(JSON.stringify({ ok: false, error: e.message }));
+      }
+    });
+    return;
+  }
+
+  if (reqUrl === '/api/license/generate') {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
+
+    let body = '';
+    req.on('data', chunk => { body += chunk; });
+    req.on('end', () => {
+      try {
+        const { targetMachineId, adminPin } = JSON.parse(body || '{}');
+        if (adminPin !== '1234') {
+          res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8' });
+          return res.end(JSON.stringify({ ok: false, error: 'رمز المدير غير مصرح به لتوليد التراخيص!' }));
+        }
+        if (!targetMachineId) {
+          res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+          return res.end(JSON.stringify({ ok: false, error: 'يرجى إدخال كود الجهاز المطلوب ترخيصه!' }));
+        }
+        const key = generateLicenseKey(targetMachineId);
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        return res.end(JSON.stringify({ ok: true, targetMachineId: targetMachineId.trim().toUpperCase(), licenseKey: key }));
+      } catch (e) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+        return res.end(JSON.stringify({ ok: false, error: e.message }));
+      }
+    });
+    return;
+  }
+
+  // ================================================================
+  // 🏢 MULTI-TENANT CLOUD API ENDPOINTS
+  // ================================================================
+  if (reqUrl === '/api/tenants/info') {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Tenant-Id, x-store-code');
+    if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
+
+    const tenant = resolveTenant(req);
+    if (tenant.error) {
+      res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ ok: false, error: tenant.error, message: tenant.message }));
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    return res.end(JSON.stringify({
+      ok: true,
+      storeCode: tenant.storeCode,
+      storeName: tenant.storeName,
+      ownerName: tenant.ownerName,
+      status: tenant.status
+    }));
+  }
+
+  if (reqUrl === '/api/tenants/login') {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
+
+    let body = '';
+    req.on('data', chunk => { body += chunk; });
+    req.on('end', () => {
+      try {
+        const { storeCode, pin } = JSON.parse(body || '{}');
+        const safe = sanitizeStoreCode(storeCode);
+        const reg = getTenantsRegistry();
+        const tenant = reg.tenants.find(t => t.storeCode === safe || t.id === safe);
+
+        if (!tenant) {
+          res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
+          return res.end(JSON.stringify({ ok: false, error: 'كود المتجر غير مسجل! يرجى التأكد من الكود.' }));
+        }
+
+        if (tenant.status === 'SUSPENDED') {
+          res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
+          return res.end(JSON.stringify({ ok: false, error: 'هذا المتجر موقوف مؤقتاً من قبل الإدارة.' }));
+        }
+
+        if (tenant.pin && tenant.pin !== String(pin).trim()) {
+          res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8' });
+          return res.end(JSON.stringify({ ok: false, error: 'رمز المرور PIN غير صحيح لهذا المتجر!' }));
+        }
+
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        return res.end(JSON.stringify({
+          ok: true,
+          storeCode: tenant.storeCode,
+          storeName: tenant.storeName,
+          ownerName: tenant.ownerName,
+          status: tenant.status
+        }));
+      } catch (e) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+        return res.end(JSON.stringify({ ok: false, error: e.message }));
+      }
+    });
+    return;
+  }
+
+  if (reqUrl === '/api/tenants/register') {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
+
+    let body = '';
+    req.on('data', chunk => { body += chunk; });
+    req.on('end', () => {
+      try {
+        const { storeName, ownerName, phone, storeCode, pin } = JSON.parse(body || '{}');
+        if (!storeName || !ownerName || !storeCode || !pin) {
+          res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+          return res.end(JSON.stringify({ ok: false, error: 'جميع الحقول مطلوبة (اسم المتجر، اسم المالك، كود المتجر، رقم PIN)!' }));
+        }
+
+        const safe = sanitizeStoreCode(storeCode);
+        if (safe.length < 3) {
+          res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+          return res.end(JSON.stringify({ ok: false, error: 'كود المتجر يجب أن يكون 3 أحرف أو أرقام إنجليزية على الأقل!' }));
+        }
+
+        const reg = getTenantsRegistry();
+        if (reg.tenants.some(t => t.storeCode === safe)) {
+          res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+          return res.end(JSON.stringify({ ok: false, error: 'كود المتجر هذا محجوز مسبقاً! يرجى اختيار كود آخر.' }));
+        }
+
+        const newTenant = {
+          id: 'tenant_' + Date.now().toString(36),
+          storeCode: safe,
+          storeName: storeName.trim(),
+          ownerName: ownerName.trim(),
+          phone: (phone || '').trim(),
+          pin: String(pin).trim(),
+          createdAt: new Date().toISOString(),
+          status: 'ACTIVE',
+          plan: 'standard',
+          notes: 'تسجيل سحابي جديد'
+        };
+
+        // تجهيز قاعدة البيانات النظيفة المستقلة فوراً
+        const dbPath = getTenantDbPath(safe);
+        const seedData = getSeedDataForTenant(newTenant);
+        const dir = path.dirname(dbPath);
+        if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(dbPath, JSON.stringify(seedData, null, 2), 'utf8');
+
+        // تسجيل في سجل المتاجر
+        reg.tenants.push(newTenant);
+        saveTenantsRegistry(reg);
+
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        return res.end(JSON.stringify({
+          ok: true,
+          message: 'تم تجهيز وإنشاء متجرك السحابي المستقل بنجاح! 🚀',
+          tenant: {
+            storeCode: newTenant.storeCode,
+            storeName: newTenant.storeName,
+            ownerName: newTenant.ownerName
+          }
+        }));
+      } catch (e) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+        return res.end(JSON.stringify({ ok: false, error: e.message }));
+      }
+    });
+    return;
+  }
+
+  if (reqUrl === '/api/tenants/list') {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Admin-Pin');
+    if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
+
+    const pin = req.headers['x-admin-pin'] || (new URL(req.url, 'http://localhost')).searchParams.get('pin');
+    if (pin !== '1234') {
+      res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ ok: false, error: 'رمز المدير PIN غير مصرح به!' }));
+    }
+
+    const reg = getTenantsRegistry();
+    const listWithStats = reg.tenants.map(t => {
+      const dbPath = getTenantDbPath(t.storeCode);
+      let sizeKb = 0;
+      let lastModified = null;
+      let ordersCount = 0;
+      let salesCount = 0;
+      if (fs.existsSync(dbPath)) {
+        try {
+          const stats = fs.statSync(dbPath);
+          sizeKb = Math.round(stats.size / 1024);
+          lastModified = stats.mtime;
+          const raw = fs.readFileSync(dbPath, 'utf8');
+          const parsed = JSON.parse(raw);
+          ordersCount = (parsed.orders || []).length;
+          salesCount = (parsed.sales || []).length;
+        } catch(e) {}
+      }
+      return {
+        ...t,
+        sizeKb,
+        lastModified,
+        ordersCount,
+        salesCount
+      };
+    });
+
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    return res.end(JSON.stringify({ ok: true, tenants: listWithStats }));
+  }
+
+  if (reqUrl === '/api/tenants/toggle-status') {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
+
+    let body = '';
+    req.on('data', chunk => { body += chunk; });
+    req.on('end', () => {
+      try {
+        const { storeCode, adminPin } = JSON.parse(body || '{}');
+        if (adminPin !== '1234') {
+          res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8' });
+          return res.end(JSON.stringify({ ok: false, error: 'رمز المدير غير مصرح به!' }));
+        }
+        const reg = getTenantsRegistry();
+        const t = reg.tenants.find(x => x.storeCode === storeCode);
+        if (!t) {
+          res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
+          return res.end(JSON.stringify({ ok: false, error: 'المتجر غير موجود' }));
+        }
+        if (t.storeCode === 'main') {
+          res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+          return res.end(JSON.stringify({ ok: false, error: 'لا يمكن إيقاف المتجر الرئيسي للمالك!' }));
+        }
+        t.status = t.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE';
+        saveTenantsRegistry(reg);
+
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        return res.end(JSON.stringify({ ok: true, storeCode: t.storeCode, newStatus: t.status }));
+      } catch(e) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+        return res.end(JSON.stringify({ ok: false, error: e.message }));
+      }
+    });
+    return;
+  }
+
+  // Central Database Persistence & Scoped Multi-Tenant Sync Endpoint
+  if (reqUrl === '/api/data') {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Tenant-Id, x-store-code');
+
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204);
+      return res.end();
+    }
+
+    // 🔒 فحص الترخيص العام للسيرفر
+    const lic = getLicenseStatus();
+    if (!lic.isLicensed) {
+      res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({
+        ok: false,
+        error: 'UNLICENSED_MACHINE',
+        message: 'نسخة غير مصرح بها! هذا البرنامج محمي ومقفل على جهاز المحل الأصلي فقط.',
+        machineId: lic.machineId,
+        storedMachineId: lic.storedMachineId
+      }));
+    }
+
+    // 🏢 عزل المتجر وقاعدة البيانات (Multi-Tenant Isolation)
+    const tenant = resolveTenant(req);
+    if (tenant.error) {
+      res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({
+        ok: false,
+        error: tenant.error,
+        message: tenant.message
+      }));
+    }
+
+    const tenantDbPath = getTenantDbPath(tenant.storeCode);
+
+    if (req.method === 'GET') {
+      if (fs.existsSync(tenantDbPath)) {
+        res.writeHead(200, {
+          'Content-Type': 'application/json; charset=utf-8',
+          'X-Tenant-Id': tenant.storeCode
+        });
+        return fs.createReadStream(tenantDbPath).pipe(res);
+      } else {
+        // إنشاء قاعدة بيانات أولية نظيفة للمتجر
+        const initialData = getSeedDataForTenant(tenant);
+        const dir = path.dirname(tenantDbPath);
+        if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(tenantDbPath, JSON.stringify(initialData, null, 2), 'utf8');
+
+        res.writeHead(200, {
+          'Content-Type': 'application/json; charset=utf-8',
+          'X-Tenant-Id': tenant.storeCode
+        });
+        return res.end(JSON.stringify(initialData));
+      }
+    }
+
+    if (req.method === 'POST') {
+      let body = '';
+      req.on('data', chunk => {
+        body += chunk;
+        if (body.length > 25 * 1024 * 1024) req.destroy();
+      });
+      req.on('end', () => {
+        try {
+          const parsed = JSON.parse(body);
+          const dataDir = path.dirname(tenantDbPath);
+          if (!fs.existsSync(dataDir)) {
+            fs.mkdirSync(dataDir, { recursive: true });
+          }
+          fs.writeFileSync(tenantDbPath, JSON.stringify(parsed, null, 2), 'utf8');
+          res.writeHead(200, {
+            'Content-Type': 'application/json; charset=utf-8',
+            'X-Tenant-Id': tenant.storeCode
+          });
+          return res.end(JSON.stringify({
+            ok: true,
+            storeCode: tenant.storeCode,
+            savedAt: new Date().toISOString()
+          }));
+        } catch (e) {
+          res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+          return res.end(JSON.stringify({ ok: false, error: e.message }));
+        }
+      });
+      return;
+    }
+  }
+
+  if (reqUrl === '/' || reqUrl === '') {
+    reqUrl = '/index.html';
+  }
+
+  const filePath = path.join(ROOT_DIR, decodeURIComponent(reqUrl));
+
+  // Security: Prevent path traversal
+  if (!filePath.startsWith(ROOT_DIR)) {
+    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+    return res.end('403 Forbidden');
+  }
+
+  fs.stat(filePath, (err, stats) => {
+    if (err || !stats.isFile()) {
+      // Fallback to index.html for SPA routes if needed
+      const indexPath = path.join(ROOT_DIR, 'index.html');
+      fs.readFile(indexPath, (err2, content) => {
+        if (err2) {
+          res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+          return res.end('404 Not Found');
+        }
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end(content);
+      });
+      return;
+    }
+
+    const ext = path.extname(filePath).toLowerCase();
+    const contentType = MIME_TYPES[ext] || 'application/octet-stream';
+
+    // Add CORS headers so webhooks and local devices can communicate
+    res.writeHead(200, {
+      'Content-Type': contentType,
+      'Access-Control-Allow-Origin': '*',
+      'Cache-Control': 'no-cache'
+    });
+
+    const stream = fs.createReadStream(filePath);
+    stream.pipe(res);
+  });
+});
+
+server.listen(PORT, '0.0.0.0', () => {
+  console.log('================================================================');
+  console.log('  🚀 برنامج محل الأرزاق بالله (ERP & Cloud Tracking)');
+  console.log('================================================================');
+  console.log(`  🖥️  الرابط على هذا الجهاز (الكمبيوتر):`);
+  console.log(`      http://localhost:${PORT}`);
+  console.log(`\n  📱 رابط الهواتف والتتبع على شبكة الواي فاي (لجميع أجهزة المحل):`);
+  console.log(`      http://${localIp}:${PORT}`);
+  console.log('----------------------------------------------------------------');
+  console.log(`  🔒 حماية النسخ وبصمة العتاد (Hardware Copy Protection):`);
+  console.log(`      كود الجهاز (Machine ID): ${currentMachineId}`);
+  console.log(`      حالة الترخيص: ${initialLicenseCheck.isLicensed ? '✅ مرخص ومقفل على هذا الجهاز فقط' : '❌ غير مرخص لهذا الجهاز (مقفول)'}`);
+  console.log('================================================================');
+  console.log('  اضغط Ctrl+C لإيقاف السيرفر.\n');
+
+  // Open default browser on Windows only if not in production container
+  if (process.env.NODE_ENV !== 'production' && !process.env.RAILWAY_ENVIRONMENT) {
+    const openCmd = process.platform === 'win32' ? `start http://localhost:${PORT}` : `xdg-open http://localhost:${PORT}`;
+    exec(openCmd, () => {});
+  }
+});
