@@ -2359,7 +2359,11 @@
         <button type="button" onclick="startCloudLogin()" id="cloud-login-button" class="w-full rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black p-3">تسجيل الدخول والتحقق من النسخ</button>
       </div>
       <div id="cloud-choice-area" class="hidden">
-        <div class="rounded-xl bg-amber-950/40 border border-amber-700/40 p-3 text-amber-200 text-xs leading-6 mb-3">وجدنا بيانات على هذا الجهاز ونسخة على السيرفر. اختر النسخة التي تريد اعتمادها. لن يتم حذف النسخة الأخرى.</div>
+        <div class="rounded-xl bg-amber-950/40 border border-amber-700/40 p-3 text-amber-200 text-xs leading-6 mb-3">راجع ملخص النسختين جيداً قبل الاختيار. لن يتم حذف النسخة الأخرى.</div>
+        <div class="grid grid-cols-1 gap-2 mb-3">
+          <div class="rounded-xl bg-slate-950 border border-slate-700 p-3"><div class="text-emerald-300 font-black text-xs mb-1">بيانات هذا الجهاز</div><div id="cloud-local-summary" class="text-slate-300 text-xs leading-6">لم يتم الفحص بعد</div></div>
+          <div class="rounded-xl bg-slate-950 border border-slate-700 p-3"><div class="text-sky-300 font-black text-xs mb-1">بيانات السيرفر</div><div id="cloud-server-summary" class="text-slate-300 text-xs leading-6">لم يتم الفحص بعد</div></div>
+        </div>
         <button type="button" onclick="chooseLocalForCloud()" class="w-full rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white font-black p-3 mb-2">اعتماد بيانات هذا الجهاز ورفعها للسيرفر</button>
         <button type="button" onclick="chooseServerForLocal()" class="w-full rounded-xl bg-sky-700 hover:bg-sky-600 text-white font-black p-3 mb-2">تحميل نسخة السيرفر إلى هذا الجهاز</button>
         <button type="button" onclick="cancelCloudChoice()" class="w-full rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold p-3">ليس الآن</button>
@@ -2385,6 +2389,15 @@
     }
     function getMainAppStorageKeyFor(code) {
       return code === 'main' ? STORAGE_KEY : STORAGE_KEY + '__tenant_' + code;
+    }
+    function describeCloudSnapshot(data) {
+      const count = (key) => Array.isArray(data && data[key]) ? data[key].length : 0;
+      const money = Number(data && data.cashDrawer || 0).toLocaleString('ar-EG');
+      return 'المحل: ' + String(data && data.storeName || 'غير محدد') +
+        ' | الأصناف: ' + count('inventory') +
+        ' | المبيعات: ' + count('sales') +
+        ' | المشتريات: ' + count('purchases') +
+        ' | درج النقدية: ' + money + ' ج.م';
     }
     function setCloudSyncStatus(message, isError) {
       const el = document.getElementById('cloud-sync-status');
@@ -2441,6 +2454,8 @@
         if (!cloudPendingLocalData || !Array.isArray(cloudPendingLocalData.inventory)) {
           cloudPendingLocalData = JSON.parse(JSON.stringify(state));
         }
+        document.getElementById('cloud-local-summary').textContent = describeCloudSnapshot(cloudPendingLocalData);
+        document.getElementById('cloud-server-summary').textContent = describeCloudSnapshot(cloudPendingServerData);
         document.getElementById('cloud-login-area').classList.add('hidden');
         document.getElementById('cloud-choice-area').classList.remove('hidden');
         setCloudSyncStatus('تم التحقق من المتجر. اختر النسخة التي تريد اعتمادها. لم يتم تغيير أي بيانات حتى الآن.');
