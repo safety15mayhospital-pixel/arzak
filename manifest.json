@@ -1,7 +1,7 @@
 {
-  "name": "محل الأرزاق بالله - ERP & POS",
-  "short_name": "الأرزاق بالله",
-  "description": "النظام المحاسبي والإداري لمحل الأرزاق بالله - مكواة بالبخار • تصليح وتفصيل • مبيعات ملابس جاهزة",
+  "name": "رزقك سمارت - Rezkak Smart",
+  "short_name": "رزقك سمارت",
+  "description": "نظام ذكي لإدارة المبيعات والمخازن والفواتير والحسابات.",
   "start_url": "./index.html",
   "display": "standalone",
   "background_color": "#0f172a",
